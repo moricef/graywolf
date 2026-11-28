@@ -78,6 +78,19 @@
       are split into numbered segments and reassembled on receive.
     </p>
 
+    <h2>Outgoing RF Path</h2>
+    <p>In Preferences &rarr; Messages, set <strong>RF digipeater path</strong>
+      and click <strong>Save RF path</strong>. Enter comma-separated aliases
+      or digipeater callsigns, without <code>*</code>. The default is
+      <code>WIDE1-1,WIDE2-1</code>. For three relay hops, an example is
+      <code>WIDE1-1,WIDE2-2</code>, provided the network's digipeaters accept
+      that path. An empty field sends directly, without digipeaters.</p>
+    <p>This setting applies to outgoing RF messages, including authenticated
+      commands sent as messages, over both LoRa TNC2 and AX.25 transports.
+      It does not change beacon paths, the iGate's Internet-to-RF path,
+      or binary firmware-transfer routes. <strong>Delivery transport</strong>
+      separately selects RF, APRS-IS, or both.</p>
+
     <div class="callout info">
       <span class="callout-icon">&#9432;</span>
       <div class="callout-body">
@@ -87,7 +100,7 @@
           the iGate, and leave the Channels page empty. Outbound messages
           ride APRS-IS via the default <em>Try RF first, fall back to
           APRS-IS</em> policy, or set Preferences &rarr; Messages &rarr;
-          Send path to <em>APRS-IS only</em> to skip the RF-first attempt.
+          Delivery transport to <em>APRS-IS only</em> to skip the RF-first attempt.
           DM acks delivered over APRS-IS terminate as
           <code>awaiting_ack</code> until the peer replies.
         </p>

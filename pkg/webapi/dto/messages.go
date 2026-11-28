@@ -401,10 +401,28 @@ type MessagePreferencesRequest struct {
 	MaxMessageTextOverride uint32 `json:"max_message_text_override,omitempty"`
 }
 
+var messageRFPathElement = regexp.MustCompile(`^[A-Z0-9]+(?:-[A-Z0-9]+)?$`)
+
 // Validate clamps FallbackPolicy to the canonical enum and enforces
 // retry_max_attempts > 0 (zero is surprising — treat as invalid so
 // operators see a clear error instead of the defaults swallow silently).
 func (r MessagePreferencesRequest) Validate() error {
+	path := strings.TrimSpace(r.DefaultPath)
+	if len(path) > 64 {
+		return fmt.Errorf("RF path exceeds 64 characters")
+	}
+	if path != "" {
+		parts := strings.Split(path, ",")
+		if len(parts) > 8 {
+			return fmt.Errorf("RF path exceeds 8 elements")
+		}
+		for _, part := range parts {
+			part = strings.ToUpper(strings.TrimSpace(part))
+			if !messageRFPathElement.MatchString(part) {
+				return fmt.Errorf("invalid outgoing RF path element %q", part)
+			}
+		}
+	}
 	switch r.FallbackPolicy {
 	case messages.FallbackPolicyRFOnly,
 		messages.FallbackPolicyISFallback,
@@ -434,9 +452,17 @@ func (r MessagePreferencesRequest) ToModel() configstore.MessagePreferences {
 	if policy == "" {
 		policy = messages.FallbackPolicyISFallback
 	}
+	path := strings.ToUpper(strings.TrimSpace(r.DefaultPath))
+	if path != "" {
+		parts := strings.Split(path, ",")
+		for i := range parts {
+			parts[i] = strings.TrimSpace(parts[i])
+		}
+		path = strings.Join(parts, ",")
+	}
 	return configstore.MessagePreferences{
 		FallbackPolicy:         policy,
-		DefaultPath:            r.DefaultPath,
+		DefaultPath:            path,
 		RetryMaxAttempts:       r.RetryMaxAttempts,
 		RetentionDays:          r.RetentionDays,
 		MaxMessageTextOverride: r.MaxMessageTextOverride,
@@ -463,9 +489,6 @@ type MessagePreferencesResponse struct {
 func MessagePreferencesFromModel(m configstore.MessagePreferences) MessagePreferencesResponse {
 	policy := messages.NormalizeFallbackPolicy(m.FallbackPolicy)
 	path := m.DefaultPath
-	if path == "" {
-		path = "WIDE1-1,WIDE2-1"
-	}
 	retry := m.RetryMaxAttempts
 	if retry == 0 {
 		retry = messages.DefaultRetryMaxAttempts

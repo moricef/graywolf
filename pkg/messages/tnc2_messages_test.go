@@ -58,6 +58,55 @@ func TestSenderUsesDirectTNC2ForExtendedSource(t *testing.T) {
 	}
 }
 
+func TestSenderConfiguredRFPath(t *testing.T) {
+	for _, path := range []string{"WIDE1-1,WIDE2-2", "SOMTNP,PINAL,GRNSPK", ""} {
+		t.Run(path, func(t *testing.T) {
+			rig := buildSender(t, FallbackPolicyRFOnly, true)
+			defer rig.close()
+			ctx := context.Background()
+			prefs, err := rig.cs.GetMessagePreferences(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefs.DefaultPath = path
+			if err := rig.cs.UpsertMessagePreferences(ctx, prefs); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := rig.prefs.Load(ctx); err != nil {
+				t.Fatal(err)
+			}
+			row := newOutboundDM(t, rig, "N7UV-13", "MINGMT", "path test")
+			frame, err := rig.sender.buildFrame(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var axPath []string
+			for _, hop := range frame.Path {
+				axPath = append(axPath, hop.String())
+			}
+			if got := strings.Join(axPath, ","); got != path {
+				t.Fatalf("AX.25 path %q, want %q", got, path)
+			}
+			textRF := &capturedTextRF{}
+			rig.sender.cfg.TextRF = textRF
+			if result := rig.sender.Send(ctx, row); result.Err != nil {
+				t.Fatal(result.Err)
+			}
+			packet, err := tnc2.Parse(textRF.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var parts []string
+			for _, hop := range packet.Path {
+				parts = append(parts, hop.Text)
+			}
+			if got := strings.Join(parts, ","); got != path {
+				t.Fatalf("wire path %q, want %q", got, path)
+			}
+		})
+	}
+}
+
 func TestMessageAX25BoundaryRefusesNoncanonicalText(t *testing.T) {
 	rig := buildSender(t, FallbackPolicyRFOnly, true)
 	defer rig.close()

@@ -1,5 +1,18 @@
 # Direct LoRa TNC2 transceiver (TCP or serial)
 
+## Message RF path
+
+**Preferences -> Messages -> RF digipeater path** edits the persisted
+`MessagePreferences.DefaultPath` through `/api/messages/preferences`.
+The sender reads it for both textual TNC2 and AX.25 messages, including
+authenticated commands. The default remains `WIDE1-1,WIDE2-1`; an empty
+path means direct RF. The API validates up to eight non-repeated textual
+path elements and 64 characters. This does not alter beacon paths or
+binary OTA routes. The separate **Delivery transport** menu selects RF
+versus APRS-IS; it does not set digipeater hops.
+
+## Transport settings
+
 Graywolf can connect directly to a LoRa transceiver that sends and accepts
 newline-delimited TNC2 packets. This connection is separate from the LoRa APRS
 JSON/RXT source and from KISS. It keeps extended textual identities such as

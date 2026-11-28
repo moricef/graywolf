@@ -174,8 +174,31 @@ export const messagesPreferencesState = (() => {
     }
   }
 
+  async function setDefaultPath(path) {
+    if (!hydrated) {
+      await fetchPreferences();
+      if (!hydrated) return false;
+    }
+    if (saving) return false;
+    const baseline = prefs;
+    saving = true;
+    error = null;
+    try {
+      prefs = await putPreferences(buildPayload(baseline, { default_path: path }));
+      toasts.success('Saved');
+      return true;
+    } catch (e) {
+      error = e?.message || String(e);
+      toasts.error(error);
+      return false;
+    } finally {
+      saving = false;
+    }
+  }
+
   return {
     get loaded() { return loaded; },
+    get hydrated() { return hydrated; },
     get saving() { return saving; },
     get error() { return error; },
     // Full preferences payload (read-only view).
@@ -189,6 +212,7 @@ export const messagesPreferencesState = (() => {
       return normalizeOverride(prefs?.max_message_text_override) > 0;
     },
     get fallbackPolicy() { return prefs?.fallback_policy || 'is_fallback'; },
+    get defaultPath() { return prefs?.default_path ?? 'WIDE1-1,WIDE2-1'; },
     // Effective cap the compose bar should enforce. Mirrors the server's
     // sender gate: 0 => 67, otherwise => the override value itself.
     get maxMessageText() {
@@ -200,6 +224,7 @@ export const messagesPreferencesState = (() => {
     setOverride,
     setAllowLong,
     setFallbackPolicy,
+    setDefaultPath,
   };
 })();
 

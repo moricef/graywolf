@@ -18,6 +18,9 @@
   ];
 
   let txChannel = $state(0);
+  let rfPath = $state('');
+  let pathSaving = $state(false);
+  let pathError = $state('');
 
   // --- Blocked call signs ---
   /** @type {Array<any>} */
@@ -28,12 +31,29 @@
   let addingBlock = $state(false);
 
   onMount(async () => {
-    messagesPreferencesState.fetchPreferences();
+    await messagesPreferencesState.fetchPreferences();
+    rfPath = messagesPreferencesState.defaultPath;
     startChannels();
     const cfg = await getMessagesConfig().catch(() => null);
     txChannel = cfg?.tx_channel ?? 0;
     await refreshBlocklist();
   });
+
+  async function saveRFPath(e) {
+    e.preventDefault();
+    pathSaving = true;
+    pathError = '';
+    try {
+      const path = rfPath.trim().toUpperCase();
+      if (await messagesPreferencesState.setDefaultPath(path)) {
+        rfPath = messagesPreferencesState.defaultPath;
+      } else {
+        pathError = messagesPreferencesState.error || 'Could not save the RF path.';
+      }
+    } finally {
+      pathSaving = false;
+    }
+  }
 
   let txChannelOptions = $derived([
     { value: 0, label: 'Auto (first APRS-eligible channel)' },
@@ -139,12 +159,12 @@
     Where graywolf sends outbound APRS messages. Auto picks the first
     APRS-eligible channel at send time.
   </p>
-  <p class="tx-channel-label">Send path</p>
+  <p class="tx-channel-label">Delivery transport</p>
   <Select
     value={messagesPreferencesState.fallbackPolicy}
     onValueChange={(v) => messagesPreferencesState.setFallbackPolicy(v)}
     options={fallbackPolicyOptions}
-    aria-label="Message send path"
+    aria-label="Message delivery transport"
     disabled={!messagesPreferencesState.loaded || messagesPreferencesState.saving}
   />
   <p class="messages-hint">
@@ -152,6 +172,21 @@
     default tries RF first and silently falls back to APRS-IS when no
     modem is available.
   </p>
+  <label class="tx-channel-label" for="message-rf-path">RF digipeater path</label>
+  <form class="block-add" onsubmit={saveRFPath}>
+    <Input
+      id="message-rf-path"
+      value={rfPath}
+      oninput={(e) => { rfPath = e.target.value; pathError = ''; }}
+      placeholder="WIDE1-1,WIDE2-1"
+      maxlength={64}
+      disabled={!messagesPreferencesState.hydrated || messagesPreferencesState.saving}
+    />
+    <Button type="submit" variant="primary" disabled={!messagesPreferencesState.hydrated || messagesPreferencesState.saving || pathSaving || rfPath === messagesPreferencesState.defaultPath}>
+      <Icon name="save" size="sm" /> Save RF path
+    </Button>
+  </form>
+  {#if pathError}<p class="err" role="alert">{pathError}</p>{/if}
 </Box>
 
 <Box title="Blocked call signs">
