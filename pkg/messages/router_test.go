@@ -526,6 +526,53 @@ func TestRouterTacticalInboundPersistsNoAutoACK(t *testing.T) {
 	}
 }
 
+func TestRouterUnnumberedTacticalDedup(t *testing.T) {
+	r, store, sink, _, clock, _, cleanup := buildRouter(t, "N0CALL", []string{"NET", "OTHER"})
+	defer cleanup()
+	ctx := context.Background()
+	receive := func(source, group, text string, dir aprs.Direction) {
+		r.classify(ctx, makeMessagePacket(t, source, group, text, "", dir))
+	}
+	count := func(want int) {
+		t.Helper()
+		rows, _, err := store.List(ctx, Filter{})
+		if err != nil || len(rows) != want {
+			t.Fatalf("rows = %d, want %d; error = %v", len(rows), want, err)
+		}
+	}
+	receive("W1ABC", "NET", "hello", aprs.DirectionRF)
+	duplicate := makeMessagePacket(t, "W1ABC", "NET", "hello", "", aprs.DirectionRF)
+	duplicate.Path = []string{"W2DIGI*", "WIDE2-1"}
+	r.classify(ctx, duplicate)
+	receive("W1ABC", "NET", "hello", aprs.DirectionIS)
+	count(1)
+	receive("W2XYZ", "NET", "hello", aprs.DirectionRF)
+	receive("W1ABC", "OTHER", "hello", aprs.DirectionRF)
+	receive("W1ABC", "NET", "different", aprs.DirectionRF)
+	count(4)
+	clock.Advance(tacticalDedupWindow - time.Second)
+	receive("W1ABC", "NET", "hello", aprs.DirectionRF)
+	count(4)
+	clock.Advance(time.Second)
+	receive("W1ABC", "NET", "hello", aprs.DirectionRF)
+	count(5) // Duplicate copies must not extend the initial window.
+	if len(sink.list()) != 0 {
+		t.Fatal("group traffic must not generate ACKs")
+	}
+}
+
+func TestRouterUnnumberedDMNotSuppressed(t *testing.T) {
+	r, store, _, _, _, _, cleanup := buildRouter(t, "N0CALL", nil)
+	defer cleanup()
+	for i := 0; i < 2; i++ {
+		r.classify(context.Background(), makeMessagePacket(t, "W1ABC", "N0CALL", "hello", "", aprs.DirectionRF))
+	}
+	rows, _, err := store.List(context.Background(), Filter{})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("unnumbered DM behavior changed: rows=%d, error=%v", len(rows), err)
+	}
+}
+
 func TestRouterTacticalInboundLowercaseAddresseeNormalized(t *testing.T) {
 	r, store, _, _, _, _, cleanup := buildRouter(t, "N0CALL", []string{"NET"})
 	defer cleanup()

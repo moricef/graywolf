@@ -104,6 +104,10 @@ const (
 	// auto-ACK path alone handles repeated copies (APRS101 §14.2).
 	DefaultRouterDedupWindow = 5 * time.Minute
 
+	// Unnumbered group messages cannot distinguish a retry from an
+	// intentional repeat. Keep their suppression window short and fixed.
+	tacticalDedupWindow = 30 * time.Second
+
 	// defaultRouterLogThrottle caps the drop-log rate.
 	defaultRouterLogThrottle = 10 * time.Second
 )
@@ -118,6 +122,9 @@ type Router struct {
 	clock     RouterClock
 	queueCap  int
 	preflight *Preflight
+
+	// Accessed only by the packet consumer; paths and ingress are not keys.
+	tacticalDedup map[[3]string]time.Time
 
 	queue chan *aprs.DecodedAPRSPacket
 
@@ -416,9 +423,12 @@ func (r *Router) classify(ctx context.Context, pkt *aprs.DecodedAPRSPacket) {
 
 	// Step 3 — Dedup window on (from, msgid, text_hash). A hit skips
 	// Insert but still emits auto-ACK (APRS101 §14.2: ack every copy).
+	// Unnumbered tactical traffic uses a shorter, group-scoped window.
 	dedupHit := false
 	if effMsg.MessageID != "" {
 		dedupHit = r.preflight.CheckDedup(source, effMsg.MessageID, effMsg.Text)
+	} else if threadKind == ThreadKindTactical {
+		dedupHit = r.checkTacticalDedup(source, addressee, effMsg.Text)
 	}
 
 	if !dedupHit {
@@ -460,6 +470,24 @@ func (r *Router) classify(ctx context.Context, pkt *aprs.DecodedAPRSPacket) {
 	} else {
 		r.mClassified.WithLabelValues(threadKind).Inc()
 	}
+}
+
+func (r *Router) checkTacticalDedup(source, group, text string) bool {
+	now := r.clock.Now()
+	if r.tacticalDedup == nil {
+		r.tacticalDedup = make(map[[3]string]time.Time)
+	}
+	for key, expiry := range r.tacticalDedup {
+		if !now.Before(expiry) {
+			delete(r.tacticalDedup, key)
+		}
+	}
+	key := [3]string{source, group, text}
+	if _, hit := r.tacticalDedup[key]; hit {
+		return true
+	}
+	r.tacticalDedup[key] = now.Add(tacticalDedupWindow)
+	return false
 }
 
 // persistInbound writes the inbound row, emits a received event, and

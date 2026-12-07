@@ -186,6 +186,17 @@
       tactical.
     </p>
 
+    <p>
+      Group messages do not request individual acknowledgements. For
+      messages without a message number, Graywolf displays identical text
+      from the same sender to the same group only once within 30 seconds,
+      even when copies arrive through different paths or via APRS-IS.
+      This window starts with the first copy and is not extended by later
+      copies. An intentional identical repeat within that window is also
+      hidden; after 30 seconds it can appear again. This in-memory filter
+      resets when Graywolf restarts.
+    </p>
+
     <div class="callout danger">
       <span class="callout-icon">&#9888;</span>
       <div class="callout-body">

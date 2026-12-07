@@ -30,6 +30,13 @@ roles.
 
 ## Maintenance
 
+Unnumbered tactical/group messages use a fixed 30-second receive deduplication
+window keyed by sender, group and text, independent of path and RF/APRS-IS
+ingress (`pkg/messages/router.go`). Duplicate copies do not extend it. No
+individual ACK is sent; intentional identical repeats inside the window are
+also suppressed. Numbered messages retain the existing preflight deduplication.
+Operator details: [`../handbook/messaging.html`](../handbook/messaging.html).
+
 A stale wiki is worse than none, because it gets trusted. If you grep
 for something this wiki should have answered, add it. If the wiki
 disagrees with the code, fix the wiki in the same change. The triggers
