@@ -137,7 +137,17 @@ try {
 
  page.once('dialog',d=>{assert.match(d.message(),/no firmware blocks or activation/);d.accept();});
  await page.getByRole('button',{name:'Check preparation',exact:true}).click();
- await page.getByText('Releasing the check session without discarding its checkpoint',{exact:true}).waitFor();
+ const closingText='Closing the preparation check. Saved firmware progress is preserved; this may include a 65-second wait for session expiry.';
+ const closing=page.getByText(closingText,{exact:true});
+ await closing.waitFor();
+ await closing.scrollIntoViewIfNeeded();
+ assert.ok(await closing.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ await page.screenshot({path:'scratch/ota-ui/graywolf-ota-closing-check.png',fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ await closing.scrollIntoViewIfNeeded();
+ assert.ok(await closing.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ await page.screenshot({path:'scratch/ota-ui/graywolf-ota-closing-check-mobile.png',fullPage:true});
+ await page.setViewportSize({width:1150,height:950});
  assert.equal(checks,1);assert.equal(uploads,0);
  assert.equal(await page.getByRole('button',{name:'Update firmware',exact:true}).isDisabled(),true);
  job={...job,state:'ready',phase:'ready',can_pause:false,route_authenticated:true,session_released:true};

@@ -24,6 +24,7 @@ type preparedPort struct {
 	counters             map[string]uint64
 	commands             []string
 	fault                string
+	statusReply          string
 	unsupportedProfileRF string
 	roleWrites           int
 	armed                bool
@@ -146,6 +147,9 @@ func (p *preparedPort) Write(b []byte) (int, error) {
 				armed = 1
 			}
 			answer = fmt.Sprintf("OTA NORMAL ARMED=%d PROFILE=0", armed)
+			if p.statusReply != "" {
+				answer = p.statusReply
+			}
 		case command == "OTA=ROUTE?":
 			answer = p.roles[rf]
 			if answer == "" {
@@ -237,6 +241,27 @@ func TestPreparationRejectsAckAndAuthenticationFailure(t *testing.T) {
 		}
 	}
 }
+func TestPreparationExplainsPreviousSessionState(t *testing.T) {
+	for _, tc := range []struct{ reply, want string }{
+		{"OTA FAST ARMED=0 PROFILE=1", "temporary transfer radio profile"},
+		{"OTA NORMAL ARMED=1 PROFILE=0", "previous radio update session open"},
+	} {
+		t.Run(tc.reply, func(t *testing.T) {
+			p := preparedFake(0x54474732, "")
+			p.statusReply = tc.reply
+			p.committed = 4096
+			var out bytes.Buffer
+			err := runNative(p.args(t, true), &out, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign})
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "65 seconds") || !strings.Contains(err.Error(), tc.reply) {
+				t.Fatalf("unexpected diagnostic: %v", err)
+			}
+			if p.committed != 4096 || len(p.ops) != 0 || p.roleWrites != 0 {
+				t.Fatal("state refusal modified the saved candidate or roles")
+			}
+		})
+	}
+}
+
 func TestPreparationBeforeWholeTransfer(t *testing.T) {
 	p := preparedFake(0x51524c50, "F4MLV-10")
 	var out bytes.Buffer

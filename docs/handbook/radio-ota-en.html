@@ -47,6 +47,7 @@
 <li><b>Validation: test automatic rollback</b>: withholds confirmation to observe the automatic return to the previous image, then reactivates and confirms. Leave unchecked for a normal update.</li>
 </ul></li>
 <li>Click <b>Check preparation</b>. Graywolf checks each relay then the target, gives them their role if needed and proves the route with an authenticated exchange, without sending firmware. Wait for "Route checked; no firmware transferred".</li>
+<li>Closing the check preserves any firmware already transferred. This may include a 65-second wait for the previous radio session to expire. If a station still reports an open update session or the temporary transfer profile, wait at least 65 seconds without OTA activity before checking again. Receiving packets or sending beacons is not proof that its update session has closed.</li>
 <li>Click <b>Update firmware</b> and review the summary.</li>
 </ol>
 <figure><img src="assets/radio-ota/04-this-update.png" alt="Selected file (descriptor and SHA-256), expected version and the options of this attempt."><figcaption>Selected file (descriptor and SHA-256), expected version and the options of this attempt.</figcaption></figure>

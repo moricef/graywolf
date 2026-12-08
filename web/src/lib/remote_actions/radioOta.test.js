@@ -60,7 +60,8 @@ test('route checks remain distinct from firmware installation', async () => {
  const {otaPreflightPath}=await import('./radioOta.js');
  assert.equal(otaProgress({state:'ready',written:0,total:512}),0);
  assert.match(otaPhase({state:'ready'}),/no firmware transferred/);
- assert.match(otaPhase({state:'running',phase:'releasing_session'}),/without discarding/);
+ assert.match(otaPhase({state:'running',phase:'releasing_session'}),/65-second/);
+ assert.match(otaPhase({state:'running',phase:'releasing_session'}),/Saved firmware progress is preserved/);
  assert.equal(otaPreflightPath('/radio-ota/GENATX',{expected_version:' new ',replace_existing:true}),'/radio-ota/GENATX/preflight?expected_version=new');
 });
 test('relay chain text keeps order and on-air names', () => {

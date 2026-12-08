@@ -341,6 +341,12 @@ and rollback flags. It can configure the selected persistent roles. After HELLO,
 it sends nothing for 65 seconds to let both firmware 60-second sessions expire,
 then reads NORMAL/ARMED=0 again from relay and target. The elapsed timer alone
 is not a readiness proof. The relay cannot carry APRS traffic during this wait.
+`normalState` accepts both PROFILE=0 and PROFILE=1 when NORMAL/ARMED=0 is
+reported; PROFILE indicates whether a temporary profile was selected, not
+whether the node is currently transmitting on it. Refusals distinguish an
+armed session from FAST and retain the complete reported state. The UI
+explains that saved firmware progress is retained. The rendezvous release
+path uses RELEASE plus a radio-state proof rather than the fixed wait.
 Only successful proof, observed idle state and controller bridge cleanup produce
 job state `ready`, distinct from firmware state `succeeded`. The result persists;
 settings changes mark it stale. Every actual update prepares/rechecks the route

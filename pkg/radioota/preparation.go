@@ -165,7 +165,13 @@ func (e *nativeEngine) normalState(recipient, signed string, path []string) erro
 		return err
 	}
 	if !strings.HasPrefix(answer, "OTA NORMAL ARMED=0 PROFILE=") {
-		return fmt.Errorf("%s is not idle on its normal profile: %s", recipient, answer)
+		reason := "did not confirm that its previous update session is closed and its normal radio profile is restored"
+		if strings.HasPrefix(answer, "OTA FAST ") {
+			reason = "is still using the temporary transfer radio profile"
+		} else if strings.Contains(answer, " ARMED=1 ") {
+			reason = "still has a previous radio update session open"
+		}
+		return fmt.Errorf("%s %s. Wait at least 65 seconds without OTA activity, then check preparation again. Saved firmware progress is preserved. Reported state: %s", recipient, reason, answer)
 	}
 	return nil
 }

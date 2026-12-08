@@ -28,7 +28,7 @@ export function otaPhase(job) {
   if (job.state === 'interrupted') return job.error || 'Update interrupted by a Graywolf restart';
   if (job.state === 'failed') return job.error || 'Update failed';
   if (job.state === 'paused') return 'Paused. Allow up to one minute for radio recovery, then restart with the same firmware.';
-  return ({ preparing_route:'Preparing signed radio route', checking_route:'Checking authenticated route', releasing_session:'Releasing the check session without discarding its checkpoint', connecting: 'Contacting station', sending: 'Sending firmware', verifying: 'Verifying firmware',
+  return ({ preparing_route:'Preparing signed radio route', checking_route:'Checking authenticated route', releasing_session:'Closing the preparation check. Saved firmware progress is preserved; this may include a 65-second wait for session expiry.', connecting: 'Contacting station', sending: 'Sending firmware', verifying: 'Verifying firmware',
     confirming: 'Starting and confirming new firmware', waiting_rollback: 'Validation: withholding confirmation for rollback',
     reactivating: 'Validation: rollback observed, reactivating candidate', checking_installation: 'Reading back installed version, partition and SHA-256', recovering: 'Recovering radio link',
     repairing: 'Repairing missing blocks', pausing: 'Pausing and restoring radio profile' })[job.phase] || 'Updating';
