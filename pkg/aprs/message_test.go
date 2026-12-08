@@ -174,6 +174,22 @@ func TestEncodeMessageRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTacticalMultipartRoundTrip(t *testing.T) {
+	for _, text := range []string{"(1/2) First part", "(2/2) Second part"} {
+		info, err := EncodeMessage("NET", text, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkt, err := ParseInfo(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pkt.Message.Text != text || pkt.Message.MessageID != "" {
+			t.Fatalf("multipart body mistaken for APRS message ID: %+v", pkt.Message)
+		}
+	}
+}
+
 // replyacks.txt step 7: an old-style ack of a reply-ack message carries
 // "MM}AA"; only MM identifies the acknowledged outgoing message.
 func TestParseMessageAckOfReplyAckForm(t *testing.T) {

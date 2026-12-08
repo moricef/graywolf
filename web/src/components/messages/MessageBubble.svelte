@@ -41,6 +41,7 @@
     hasAutoNavFired,
   } from '../../lib/stores/ignoredInvites.js';
   import { timeOfDay } from './time.js';
+  import { parseMessagePart } from '../../lib/messageParts.js';
 
   /** @type {{
    *    msg: any,
@@ -72,14 +73,9 @@
   const colors = $derived(callsignColors(sender));
   const monogram = $derived(callsignMonogram(sender));
 
-  // Split "{N/M} text" label out of the body so the fragment tag
+  // Split "(N/M) text" label out of the body so the fragment tag
   // renders as a small badge instead of polluting the bubble text.
-  const fragMatch = $derived.by(() => {
-    const txt = msg?.text || '';
-    const m = txt.match(/^\{(\d+)\/(\d+)\}\s*(.*)$/);
-    if (!m) return null;
-    return { n: m[1], total: m[2], body: m[3] };
-  });
+  const fragMatch = $derived(parseMessagePart(msg?.text));
   const bodyText = $derived(fragMatch ? fragMatch.body : (msg?.text || ''));
 
   const status = $derived(msg?.status || '');

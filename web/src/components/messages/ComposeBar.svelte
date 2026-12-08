@@ -5,15 +5,12 @@
   //   - Auto-grow textarea from 36 → 120 px.
   //   - Character counter: neutral → warning at ≤ 20 remaining →
   //     danger over cap. Multi-part slices reserve 6 chars for the
-  //     "{N/M} " prefix. Default mode: APRS_LIMIT=67 / MAX_PARTS=3
+  //     "(N/M) " prefix. Default mode: APRS_LIMIT=67 / MAX_PARTS=3
   //     (183 chars composable). Long mode (advanced, opt-in):
-  //     APRS_LIMIT=200 / MAX_PARTS=5 (970 chars composable, but the
-  //     operational intent is ~200-char single frames — splitting is
-  //     left active so word-boundary behaviour stays consistent).
+  //     Long mode allows a single frame up to the configured cap (200).
   //   - Enter sends (and Ctrl/Cmd+Enter too). Shift+Enter inserts a
   //     newline. IME composition guards prevent sending mid-candidate.
-  //   - iOS keyboard handling: `position: absolute` + manual
-  //     translateY driven by visualViewport.resize.
+  //   - Reserve keyboard space using visualViewport on mobile browsers.
   //
   // Tactical additions:
   //   - `To:` field locked as an a11y pill (role=text,
@@ -29,13 +26,14 @@
   import { Icon, Select } from '@chrissnell/chonky-ui';
   import { Platform } from '../../lib/platform.js';
   import CallsignAutocomplete from './CallsignAutocomplete.svelte';
+  import { normalizeMessageText, splitMessageText, formatMessagePart, messageTextLength } from '../../lib/messageParts.js';
   import { channelsStore, start as startChannels } from '../../lib/stores/channels.svelte.js';
   import {
     messagesPreferencesState,
     DEFAULT_MAX_MESSAGE_TEXT,
   } from '../../lib/settings/messages-preferences-store.svelte.js';
 
-  // Multi-part messages carry a "{N/M} " prefix (6 chars with single-digit
+  // Multi-part messages carry a "(N/M) " prefix (6 chars with single-digit
   // N and M) so each slice must reserve room for it to stay under APRS_LIMIT.
   const PART_PREFIX_LEN = 6;
 
@@ -49,35 +47,9 @@
       : DEFAULT_MAX_MESSAGE_TEXT,
   );
   const LONG_MODE = $derived(APRS_LIMIT > DEFAULT_MAX_MESSAGE_TEXT);
-  // Parts ceiling scales with the per-frame cap.
-  //   Default: MAX_PARTS=3 → 3 * (67-6) = 183 chars composable (today's behaviour).
-  //   Long:    MAX_PARTS=5 → 5 * (200-6) = 970 chars composable. Formula
-  //            sanity-check: ceil((200 + 6*5) / (200-6)) = ceil(230/194) = 2,
-  //            so 5 is comfortable headroom for any realistic 200-char
-  //            payload after whitespace-aligned splitting.
+  // Default mode allows up to three numbered frames.
   const MAX_PARTS = $derived(LONG_MODE ? 5 : 3);
   const PART_SLICE = $derived(APRS_LIMIT - PART_PREFIX_LEN);
-
-  // Split `body` into chunks of at most `maxLen` chars, preferring
-  // whitespace boundaries so words don't get chopped across parts.
-  // Falls back to a hard cut when a single token already exceeds
-  // maxLen with no whitespace to break on. Caller is expected to
-  // pass pre-trimmed text whose length exceeds `maxLen`.
-  function splitOnWhitespace(body, maxLen) {
-    const out = [];
-    let rest = body;
-    while (rest.length > maxLen) {
-      let cut = -1;
-      for (let i = maxLen; i > 0; i--) {
-        if (/\s/.test(rest[i])) { cut = i; break; }
-      }
-      if (cut === -1) cut = maxLen; // unbreakable word — hard cut fallback
-      out.push(rest.slice(0, cut).replace(/\s+$/, ''));
-      rest = rest.slice(cut).replace(/^\s+/, '');
-    }
-    if (rest.length > 0) out.push(rest);
-    return out;
-  }
 
   /** @type {{
    *    mode: 'compose' | 'thread',
@@ -127,15 +99,16 @@
   let sending = $state(false);
   let banner = $state(null);
 
-  const length = $derived((text || '').length);
+  const body = $derived(normalizeMessageText(text));
+  const length = $derived(messageTextLength(body));
   // Single-part fits in APRS_LIMIT verbatim; multi-part uses the smaller
-  // PART_SLICE to leave room for the "{N/M} " prefix on each wire message.
+  // PART_SLICE to leave room for the "(N/M) " prefix on each wire message.
   // Split on whitespace so we never chop a word across two parts.
   const partsList = $derived.by(() => {
-    const trimmed = (text || '').trim();
+    const trimmed = body;
     if (trimmed.length === 0) return [];
-    if (trimmed.length <= APRS_LIMIT) return [trimmed];
-    return splitOnWhitespace(trimmed, PART_SLICE);
+    if (messageTextLength(trimmed) <= APRS_LIMIT) return [trimmed];
+    return splitMessageText(trimmed, PART_SLICE);
   });
   const parts = $derived(Math.max(1, partsList.length));
   // Effective composable ceiling — what the operator is actually bumping
@@ -149,7 +122,7 @@
   const EFFECTIVE_MAX = $derived(
     LONG_MODE ? APRS_LIMIT : MAX_PARTS * PART_SLICE
   );
-  const over = $derived(length > EFFECTIVE_MAX);
+  const over = $derived(length > EFFECTIVE_MAX || parts > MAX_PARTS);
   // Chars left until the single-frame cap. Negative past the cap, but
   // `showPartBadge` / `counterOver` take over well before that's visible.
   const remaining = $derived(APRS_LIMIT - length);
@@ -192,7 +165,6 @@
 
   async function send() {
     if (over || sending) return;
-    const body = (text || '').trim();
     if (!body) return;
     let target = isTactical ? tacticalKey : (mode === 'thread' ? dmPeer : (toInput || '').trim().toUpperCase());
     if (!target) {
@@ -203,10 +175,10 @@
     try {
       if (partsList.length > 1) {
         // Each slice is already whitespace-aligned to fit PART_SLICE
-        // (= APRS_LIMIT - "{N/M} " prefix width). The "{N/M} " prefix
+        // (= APRS_LIMIT - "(N/M) " prefix width). The "(N/M) " prefix
         // is a human-readable hint, NOT APRS-101.
         for (let i = 0; i < partsList.length; i++) {
-          const tagged = `{${i + 1}/${partsList.length}} ${partsList[i]}`;
+          const tagged = formatMessagePart(partsList[i], i, partsList.length);
           await onSend?.(tagged, target);
         }
       } else {
@@ -271,10 +243,8 @@
       banner = false;
     }
 
-    // iOS keyboard handling: translate the compose pane to sit above
-    // the software keyboard without using position:fixed (which
-    // floats under the keyboard on iOS). Gracefully degrades in
-    // environments without visualViewport (desktop browsers, JSDOM).
+    // Reserve keyboard space in the layout so both the composer and
+    // the latest messages stay above the software keyboard.
     //
     // Skip entirely inside the Android shell: MainActivity pads the
     // WebView by the IME inset, so the web viewport already shrinks
@@ -286,7 +256,7 @@
     function apply() {
       if (!containerEl) return;
       const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      containerEl.style.transform = `translateY(${-offset}px)`;
+      containerEl.style.marginBottom = `${offset}px`;
     }
     vv.addEventListener('resize', apply);
     vv.addEventListener('scroll', apply);
@@ -294,7 +264,7 @@
     return () => {
       vv.removeEventListener('resize', apply);
       vv.removeEventListener('scroll', apply);
-      if (containerEl) containerEl.style.transform = '';
+      if (containerEl) containerEl.style.marginBottom = '';
     };
   });
 
@@ -432,15 +402,8 @@
 
 <style>
   .compose {
-    /* position:absolute inside the thread pane so visualViewport
-       translations work on iOS. The parent MessageThread provides
-       the containing block. The `embedded` variant (e.g. inside
-       ComposeNewModal) renders inline so the modal body handles
-       placement. */
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    position: relative;
+    flex: 0 0 auto;
     background: var(--color-surface);
     border-top: 1px solid var(--color-border);
     padding: 8px 12px calc(8px + env(safe-area-inset-bottom));

@@ -219,6 +219,15 @@
     scrolledUp = gap > 120;
   }
 
+  $effect(() => {
+    if (!scrollEl) return;
+    const observer = new ResizeObserver(() => {
+      if (!scrolledUp) scrollToBottom(false);
+    });
+    observer.observe(scrollEl);
+    return () => observer.disconnect();
+  });
+
   // Observe near-bottom on new bubble to auto-scroll when user is pinned.
   $effect(() => {
     void allBubbles.length;
@@ -534,6 +543,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    min-height: 0;
     background: var(--color-bg);
     overflow: hidden;
   }
@@ -545,9 +555,10 @@
     overflow: hidden;
   }
   .scroll {
+    box-sizing: border-box;
     height: 100%;
     overflow-y: auto;
-    padding: 12px 0 140px;
+    padding: 12px 0;
   }
   .bubbles {
     display: flex;
@@ -558,7 +569,7 @@
     padding: 0 12px;
   }
   .thread-empty {
-    padding: 48px 24px 140px;
+    padding: 48px 24px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -596,7 +607,7 @@
 
   .jump-pill {
     position: absolute;
-    bottom: 150px;
+    bottom: 12px;
     left: 50%;
     transform: translateX(-50%);
     display: inline-flex;

@@ -37,6 +37,14 @@ individual ACK is sent; intentional identical repeats inside the window are
 also suppressed. Numbered messages retain the existing preflight deduplication.
 Operator details: [`../handbook/messaging.html`](../handbook/messaging.html).
 
+The shared DM/tactical composer uses `web/src/lib/messageParts.js` for
+UTF-8 byte budgets, line-break normalization and multipart text labels.
+Labels use parentheses, not braces: `{` is APRS's message-ID delimiter and
+would hide the body of an unnumbered tactical packet on receipt. Parts are
+shown separately, not automatically reassembled. The composer occupies its
+actual layout height; it does not overlay a fixed padding allowance in the
+history. Browser regression coverage: `scripts/screenshots/message-thread-test.mjs`.
+
 A stale wiki is worse than none, because it gets trusted. If you grep
 for something this wiki should have answered, add it. If the wiki
 disagrees with the code, fix the wiki in the same change. The triggers

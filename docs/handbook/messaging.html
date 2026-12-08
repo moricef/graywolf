@@ -75,7 +75,7 @@
       every APRS text frame graywolf hears &mdash; whether it came in over
       the air or arrived through APRS-IS &mdash; is shown as a message in
       the matching conversation. Messages longer than the 67-byte APRS cap
-      are split into numbered segments and reassembled on receive.
+      are split into numbered segments, displayed separately on receive.
     </p>
 
     <h2>Outgoing RF Path</h2>
@@ -362,6 +362,14 @@
 
     <h2>Long messages</h2>
 
+    <p>In normal mode, the composer can send up to three numbered parts,
+      with up to 61 bytes of text per part plus its <code>(1/3) </code>
+      label. This allows up to 183 bytes of text; word-boundary splitting
+      may reduce that total. The same limits apply to direct and tactical
+      group conversations. Line breaks entered or pasted in the composer
+      become spaces before transmission. The counter measures UTF-8 bytes,
+      so accented characters can take more than one byte.</p>
+
     <p>
       The APRS spec caps a message body at 67 bytes. Graywolf enforces
       that limit by default. If you know your contacts are running clients
@@ -407,10 +415,10 @@
 
     <ul>
       <li>
-        <strong>Split messages.</strong> DMs over 67 bytes are split
-        into numbered segments (<code>{1/2}</code>, <code>{2/2}</code>)
-        and reassembled on receive. The received message shows the
-        joined text.
+        <strong>Split messages.</strong> In normal mode, direct and tactical
+        messages over 67 bytes are split into numbered segments
+        (<code>(1/2)</code>, <code>(2/2)</code>). Each segment is displayed
+        separately on receipt; there is no automatic reassembly.
       </li>
       <li>
         <strong>Duplicate inbound.</strong> Packets arriving twice within
