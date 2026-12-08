@@ -390,6 +390,23 @@ not remove the sequential APRS counters consumed during route preparation.
 
 ### Keep the OTA form across incoming-message refreshes
 
+The modal owns an AbortController for each opening/target generation. Closing
+or switching targets cancels browser requests, resets the local busy state on
+initialization, and rejects late results from an earlier generation. This does
+not cancel a server-side radio operation. Requests time out after 15 seconds
+(60 for image uploads); an ambiguous POST timeout requires reading status before
+retrying. Status polling avoids overlapping reads and retries initialization
+after a failed initial read. Mutation replies invalidate older status snapshots.
+Response parsing preserves server JSON error messages and the HTTP status when
+an error response is not JSON. Malformed JSON on a successful HTTP response is
+an explicit error, never an empty success. Body-read cancellation and transport
+errors propagate unchanged; the request timeout remains active during reading.
+Only running jobs have a progress bar; persisted terminal results are labelled
+Previous attempt with station/start time, without an active-looking 100% bar.
+Tests: `scripts/screenshots/radio-ota-lifecycle-test.mjs` (same-component reopen,
+target switch, late replies, stalled POST, history reload and active completion),
+plus request-abort/timeout tests in `radioOta.test.js`.
+
 `RadioOtaModal.svelte` derives primitive station/open values before its
 initialization effect. A parent `conversation.key` getter can track the whole
 conversation object; replacing that object during APRS refresh used to rerun

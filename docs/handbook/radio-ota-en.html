@@ -56,6 +56,7 @@
 <h2>4. During and after the transfer</h2>
 <ul>
 <li>Progress counts the data the target has stored durably. Closing the window or the browser does not stop it; the Graywolf computer and the controller must stay on.</li>
+<li>The progress bar belongs to a running attempt only. A finished check or update is retained under <b>Previous attempt</b>, with its station and start time, rather than a permanent 100% bar. This history survives a Graywolf restart; it is not the state of a new update or another target.</li>
 <li>A lost link is resumed automatically from the last stored point.</li>
 <li><b>Pause</b> stops before activation. To resume, including the next day or after the boards were switched off, start again with <b>the same file</b> and <b>Discard</b> unchecked.</li>
 <li>After the image, Graywolf activates it, confirms it over radio, then reads it back in a fresh session (version, SHA-256, partition). Without confirmation within 180 seconds, the target returns to its previous image by itself.</li>
@@ -70,6 +71,7 @@
 <p>If the target works on another frequency than the controller and relay, check <b>Target uses a different service profile</b> and enter its full profile. Graywolf then moves the relay to the target's profile for the operation (rendezvous), keeps it there under a 60-second lease renewed regularly, then returns it to its own profile and reads it back. If the link is lost, the relay returns to its profile by itself after 60 seconds. No permanent configuration is changed. This mode accepts a single relay only.</p>
 
 <h2>6. Troubleshooting</h2>
+<p>If Graywolf does not answer an interface request, an error appears after 15 seconds (60 seconds when uploading an image), and the buttons are released. Close and reopen the OTA window to read the current attempt before retrying: the server may already have accepted the request. Closing the window cancels its pending browser requests only; it does not pause a radio transfer or erase its saved progress.</p>
 <table>
 <tr><th>Message or symptom</th><th>Check</th></tr>
 <tr><td>No application reply from … for OTA=?</td><td>Eco mode, the board's actual frequency and profile, command key, transmit enabled.</td></tr>

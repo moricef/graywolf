@@ -1,19 +1,40 @@
 import { getBearerToken } from '../androidBridge.js';
 
 // OTA never uses mock data: a network failure must not look like a completed update.
-export async function otaRequest(path, { method = 'GET', body, binary = false } = {}) {
+export async function otaRequest(path, { method = 'GET', body, binary = false, signal, timeoutMs = binary ? 60000 : 15000 } = {}) {
   const headers = {};
   const token = getBearerToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = binary ? 'application/octet-stream' : 'application/json';
-  const res = await fetch(`/api${path}`, {
-    method, credentials: 'same-origin', headers,
-    body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
-  });
-  if (res.status === 401) window.location.hash = '#/login';
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal.reason);
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, {once:true});
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  try {
+    const res = await fetch(`/api${path}`, {
+      method, credentials: 'same-origin', headers, signal:controller.signal,
+      body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
+    });
+    if (res.status === 401) window.location.hash = '#/login';
+    let data;
+    try {
+      data = await res.json();
+    } catch (e) {
+      if (e.name !== 'SyntaxError') throw e;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`, {cause:e});
+      throw new Error(`Invalid JSON response from Graywolf (HTTP ${res.status}).`, {cause:e});
+    }
+    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+    return data;
+  } catch (e) {
+    if (timedOut) throw new Error(`Graywolf did not respond within ${timeoutMs / 1000} seconds. Reopen this window to read the current attempt before retrying; the request may already have been accepted.`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 export function otaProgress(job) {

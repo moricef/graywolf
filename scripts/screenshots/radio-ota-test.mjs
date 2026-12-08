@@ -170,7 +170,9 @@ try {
  job={...job,phase:'checking_installation'};
  await page.getByText('Reading back installed version, partition and SHA-256 · 99%',{exact:true}).waitFor();
  job={...job,state:'succeeded',written:512,post_install_verified:true};
- await page.getByText('Firmware updated, confirmed and installation verified · 100%',{exact:true}).waitFor();
+ await page.getByText('Firmware updated, confirmed and installation verified',{exact:true}).waitFor();
+ await page.getByText('Previous attempt',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('progressbar').count(),0);
  await page.screenshot({path:'scratch/ota-ui/graywolf-ota-confirmed.png',fullPage:true});
  // Legacy saved settings have no target_board: preserve their bridge/relay and
  // expose the firmware selector without trapping the operator in the editor.

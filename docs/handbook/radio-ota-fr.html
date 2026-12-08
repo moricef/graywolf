@@ -56,6 +56,7 @@
 <h2>4. Pendant et après le transfert</h2>
 <ul>
 <li>La progression compte les données enregistrées durablement par la cible. Fermer la fenêtre ou le navigateur ne l'arrête pas ; l'ordinateur de Graywolf et le contrôleur doivent rester allumés.</li>
+<li>La barre de progression concerne uniquement une tentative en cours. Un contrôle ou un transfert terminé reste visible sous <b>Previous attempt</b>, avec la station et l'heure de début, plutôt qu'une barre permanente à 100 %. Cet historique survit au redémarrage de Graywolf ; il ne représente pas une nouvelle mise à jour ni une autre cible.</li>
 <li>Une perte de liaison est reprise automatiquement au dernier point enregistré.</li>
 <li><b>Pause</b> interrompt avant l'activation. Pour reprendre, y compris le lendemain ou après extinction des cartes, relancer avec <b>le même fichier</b> et <b>Discard</b> décoché.</li>
 <li>Après l'image, Graywolf l'active, la confirme par radio, puis la relit dans une nouvelle session (version, SHA-256, partition). Sans confirmation dans les 180 secondes, la cible revient seule à l'ancienne image.</li>
@@ -70,6 +71,7 @@
 <p>Si la cible travaille sur une autre fréquence que le contrôleur et le relais, cocher <b>Target uses a different service profile</b> et renseigner son profil complet. Graywolf déplace alors le relais sur le profil de la cible le temps de l'opération (rendez-vous), le maintient sous un bail de 60 secondes renouvelé régulièrement, puis le ramène sur son propre profil et le relit. Si la liaison est perdue, le relais revient seul à son profil après 60 secondes. Aucune configuration permanente n'est modifiée. Ce mode n'accepte qu'un seul relais.</p>
 
 <h2>6. En cas de problème</h2>
+<p>Si Graywolf ne répond pas à une requête de l'interface, une erreur apparaît après 15 secondes (60 secondes lors de l'envoi d'une image) et les boutons sont libérés. Fermer puis rouvrir la fenêtre OTA pour relire la tentative courante avant de réessayer : le serveur peut déjà avoir accepté la requête. Fermer la fenêtre annule seulement ses requêtes navigateur en attente ; cela ne met pas le transfert radio en pause et n'efface pas sa progression enregistrée.</p>
 <table>
 <tr><th>Message ou symptôme</th><th>Vérifier</th></tr>
 <tr><td>No application reply from … for OTA=?</td><td>Mode éco, fréquence et profil réels de la carte, clé de commande, émission activée.</td></tr>

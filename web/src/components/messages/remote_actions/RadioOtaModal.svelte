@@ -14,11 +14,14 @@
 
   let cfg = $state(null), job = $state(null), firmware = $state(null);
   let err = $state(''), busy = $state(false), ready = $state(false), engineError = $state('');
+  let pendingAction = $state('');
   let showRouteKey = $state(false), routeKeyNotice = $state('');
   let controller = $state(''), signedTarget = $state(''), imageDetails = $state(null);
   let options = $state({expected_version:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false});
   let frequencies = $state({normal:'',transfer:'',target_normal:''});
   let generation = 0;
+  let sessionController;
+  let refreshing = false, refreshSequence = 0, appliedRefresh = 0;
   let stablePorts=$state([]);
   const bridgePorts=$derived([...stablePorts,...ports.filter(p=>!/^\/dev\/tty(?:ACM|USB)/.test(p.path))]);
   let editing = $state(false), ports = $state([]), loaded = $state(false);
@@ -27,13 +30,20 @@
   const base = $derived(`/radio-ota/${encodeURIComponent(target)}`);
   const emptyProfile = () => ({ frequency_hz: 0, bandwidth_hz: 125000, spreading_factor: 7, coding_rate: 6, power_dbm: 2 });
 
+  function isCurrent(destination, requestGeneration) {
+    return destination === target && open && requestGeneration === generation;
+  }
   async function refresh(destination, first = false, requestGeneration = generation) {
+    if (refreshing && !first) return;
+    refreshing = true;
+    const sequence = ++refreshSequence;
     try {
-      const data = await otaRequest(`/radio-ota/${encodeURIComponent(destination)}`);
-      if (destination !== target || !open || requestGeneration !== generation) return;
+      const data = await otaRequest(`/radio-ota/${encodeURIComponent(destination)}`, {signal:sessionController?.signal});
+      if (!isCurrent(destination, requestGeneration)) return;
       controller = data.controller || ''; signedTarget = data.signed_target || credential?.signed_target || target;
       stablePorts=data.stable_ports || [];
-      job = data.job; ready = data.engine_ready; engineError = data.engine_error;
+      if (sequence >= appliedRefresh) { job = data.job; appliedRefresh = sequence; }
+      ready = data.engine_ready; engineError = data.engine_error;
       if (first) {
         showRouteKey = false; routeKeyNotice = '';
         cfg = { ...data.settings, target_board: data.settings.target_board || '', relay_recipient:data.settings.relay_recipient || '', chain_text: formatRelayChain(data.settings.chain), route_secret: '', normal: data.settings.normal.frequency_hz ? data.settings.normal : emptyProfile(),
@@ -41,7 +51,8 @@
         frequencies = {normal: cfg.normal.frequency_hz ? String(cfg.normal.frequency_hz / 1000000) : '', transfer: cfg.transfer.frequency_hz ? String(cfg.transfer.frequency_hz / 1000000) : '',target_normal:cfg.target_normal?.frequency_hz ? String(cfg.target_normal.frequency_hz / 1000000):''};
         editing = !cfg.bridge; loaded = true;
       }
-    } catch (e) { if (destination === target && open) err = e.message; }
+    } catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
+    finally { if (isCurrent(destination, requestGeneration)) refreshing = false; }
   }
   $effect(() => {
     const destination = station;
@@ -49,18 +60,23 @@
     // Only opening or changing station starts a new read. Editing fields must
     // not make this effect reload the saved settings.
     const requestGeneration = ++generation;
+    const requests = new AbortController();
+    sessionController = requests;
+    refreshing = false; refreshSequence = 0; appliedRefresh = 0;
     untrack(() => {
       showRouteKey = false; routeKeyNotice = '';
       loaded = false; cfg = null; job = null; firmware = null; imageDetails = null; err = '';
+      busy = false; pendingAction = ''; ready = false; engineError = '';
       options = {expected_version:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false};
       const draft = otaDraft(destination);
       if (draft) { cfg = draft.settings; frequencies = draft.frequencies; editing = true; loaded = true; }
       refresh(destination, !draft, requestGeneration);
     });
-    otaRequest('/kiss/available-serial-ports').then(p => { if (destination === target && requestGeneration === generation) ports = p; }).catch(() => {});
-    const timer = setInterval(() => refresh(destination, false, requestGeneration), 1500);
+    otaRequest('/kiss/available-serial-ports', {signal:requests.signal}).then(p => { if (isCurrent(destination, requestGeneration)) ports = p; }).catch(() => {});
+    const timer = setInterval(() => refresh(destination, !loaded, requestGeneration), 1500);
     return () => {
       clearInterval(timer);
+      requests.abort();
       untrack(() => {
         if (cfg && editing) rememberOtaDraft(destination, $state.snapshot(cfg), $state.snapshot(frequencies));
       });
@@ -91,22 +107,27 @@
     }
   }
   async function cancelSettings() {
+    const destination = target, requestGeneration = generation;
     discardOtaDraft(target);
     await refresh(target, true);
-    editing = false;
+    if (isCurrent(destination, requestGeneration)) editing = false;
   }
   async function save() {
+    const destination = target, requestGeneration = generation;
     busy = true; err = '';
+    pendingAction = 'Saving OTA settings…';
     try {
       const body = { ...cfg, normal: {...cfg.normal, frequency_hz: frequencyHz(frequencies.normal)},
         transfer: {...cfg.transfer, frequency_hz: frequencyHz(frequencies.transfer)} };
       body.target_normal=cfg.target_normal?{...cfg.target_normal,frequency_hz:frequencyHz(frequencies.target_normal)}:null;
       body.chain = cfg.via ? parseRelayChain(cfg.chain_text) : []; delete body.chain_text;
-      const saved = await otaRequest(`${base}/settings`, {method: 'PUT', body});
+      const saved = await otaRequest(`${base}/settings`, {method: 'PUT', body, signal:sessionController?.signal});
+      if (!isCurrent(destination, requestGeneration)) return;
       cfg = { ...saved, chain_text: formatRelayChain(saved.chain), route_secret: '' };
       discardOtaDraft(target); editing = false; showRouteKey = false; routeKeyNotice = '';
     }
-    catch (e) { err = e.message; } finally { busy = false; }
+    catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
+    finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
   }
   function restoreFirmwareInput(input) {
     if (!firmware || !input || input.files?.length) return;
@@ -127,25 +148,44 @@
     } catch (e) { if (firmware === file) err = e.message; }
   }
   async function checkPreparation() {
-    if (!otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
+    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
     if (!window.confirm(`Check the route to ${target} using controller USB ${cfg.bridge}? Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz. Target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz. Graywolf will configure the selected route roles with signed commands if necessary. These roles are retained for later updates. The image is uploaded to Graywolf for local checks only; no firmware blocks or activation will be sent. ${separateService ? 'Coordination firmware v1 is required. The relay temporarily joins the target; authenticated closure then restores its own service.' : 'After the HMAC check, allow at least 65 seconds for session release and another normal-state check.'} The relay is unavailable for APRS traffic during preparation as well as during the update. Existing image checkpoints are preserved.`)) return;
     busy = true; err = '';
-    try { job = await otaRequest(otaPreflightPath(base, options), {method:'POST',body:firmware,binary:true}); }
-    catch(e){err=e.message;}finally{busy=false;}
+    pendingAction = 'Sending preparation request to Graywolf…';
+    const destination = target, requestGeneration = generation;
+    try {
+      const result = await otaRequest(otaPreflightPath(base, options), {method:'POST',body:firmware,binary:true,signal:sessionController?.signal});
+      if (isCurrent(destination, requestGeneration)) { job = result; appliedRefresh = ++refreshSequence; }
+    }
+    catch(e){if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err=e.message;}
+    finally{if (isCurrent(destination, requestGeneration)) { busy=false; pendingAction=''; }}
   }
   async function start() {
-    if (!otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
+    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
     const mode = options.exercise_confirm_timeout ? 'VALIDATION: withhold confirmation for 190 seconds, observe automatic rollback, reactivate and confirm.' : 'Activate and immediately confirm the new firmware.';
     const replacement = options.replace_existing ? 'Discard the inactive candidate and its resume point first.' : 'Keep the existing resume point.';
     if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; uncompressed image.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}`)) return;
     busy = true; err = '';
-    try { job = await otaRequest(otaStartPath(base, options), { method: 'POST', body: firmware, binary: true }); }
-    catch (e) { err = e.message; } finally { busy = false; }
+    pendingAction = 'Sending update request to Graywolf…';
+    const destination = target, requestGeneration = generation;
+    try {
+      const result = await otaRequest(otaStartPath(base, options), { method: 'POST', body: firmware, binary: true, signal:sessionController?.signal });
+      if (isCurrent(destination, requestGeneration)) { job = result; appliedRefresh = ++refreshSequence; }
+    }
+    catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
+    finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
   }
   async function pause() {
+    if (busy) return;
+    const destination = target, requestGeneration = generation;
     busy = true; err = '';
-    try { job = await otaRequest(`${base}/pause`, {method: 'POST'}); }
-    catch (e) { err = e.message; } finally { busy = false; }
+    pendingAction = 'Requesting pause…';
+    try {
+      const result = await otaRequest(`${base}/pause`, {method: 'POST', signal:sessionController?.signal});
+      if (isCurrent(destination, requestGeneration)) { job = result; appliedRefresh = ++refreshSequence; }
+    }
+    catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
+    finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
   }
 </script>
 
@@ -269,8 +309,12 @@
             <p>Normal updates confirm immediately. Validation deliberately withholds confirmation for 190 seconds, checks rollback, then reactivates and confirms the candidate.</p>
           </fieldset>
           {#if job}
-            {#if !job.options?.preflight_only}<progress max="100" value={otaProgress(job)} aria-label="Firmware update progress"></progress>{/if}
-            <p aria-live="polite">{otaPhase(job)}{job.options?.preflight_only ? '' : ` · ${otaProgress(job)}%`}</p>
+            {#if !running}
+              <h4>Previous attempt</h4>
+              <p>Station: {job.target || target}{job.started ? ` · Started: ${new Date(job.started).toLocaleString()}` : ''}</p>
+            {/if}
+            {#if running && !job.options?.preflight_only}<progress max="100" value={otaProgress(job)} aria-label="Firmware update progress"></progress>{/if}
+            <p aria-live="polite">{otaPhase(job)}{running && !job.options?.preflight_only ? ` · ${otaProgress(job)}%` : ''}</p>
             <p>Target board: {otaBoard(job.target_board)?.label || 'not recorded'}</p>
             <p>Attempt: {job.options?.preflight_only ? 'route check only' : job.options?.exercise_confirm_timeout ? 'rollback validation' : 'normal'} · {job.block_size || 128}-byte blocks · expected {job.expected_version || 'not recorded'}</p>
             {#if job.roles_changed?.length}<p>Route roles saved on: {job.roles_changed.join(', ')}. These changes remain in the devices.</p>{/if}
@@ -278,6 +322,7 @@
             {#if job.final}<p>Installed: {job.final.version} · active 0x{job.final.running.toString(16)} · boot 0x{job.final.boot.toString(16)} · pending: {String(job.final.pending)}</p>{/if}
             {#if job.sha256}<p class="hash">Image SHA-256: {job.sha256}</p>{/if}
           {/if}
+          {#if busy && pendingAction}<p role="status">{pendingAction}</p>{/if}
           <div class="buttons">
             <Button variant="secondary" onclick={checkPreparation} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
             <Button onclick={start} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Update firmware</Button>

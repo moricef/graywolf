@@ -1,6 +1,87 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { otaProgress, otaPhase, otaStartPath, otaImageDetails, generateRouteSecret, formatRelayChain, parseRelayChain, otaSpreadingFactors } from './radioOta.js';
+import { otaRequest, otaProgress, otaPhase, otaStartPath, otaImageDetails, generateRouteSecret, formatRelayChain, parseRelayChain, otaSpreadingFactors } from './radioOta.js';
+
+test('OTA requests time out instead of leaving a browser action busy forever', async () => {
+ const original=globalThis.fetch;
+ let aborted=false;
+ globalThis.fetch=(_url,{signal})=>new Promise((_resolve,reject)=>{
+  signal.addEventListener('abort',()=>{aborted=true;reject(signal.reason);},{once:true});
+ });
+ try{
+  await assert.rejects(otaRequest('/radio-ota/DEMO/preflight',{method:'POST',binary:true,body:new Blob(['image']),timeoutMs:10}),/Reopen this window.*already have been accepted/);
+  assert.equal(aborted,true);
+ }finally{globalThis.fetch=original;}
+});
+
+test('closing a modal cancels only its browser requests and preserves AbortError', async () => {
+ const original=globalThis.fetch;
+ const owner=new AbortController();
+ let calls=0;
+ globalThis.fetch=(_url,{signal})=>new Promise((_resolve,reject)=>{
+  calls++;
+  if(signal.aborted)reject(signal.reason);
+  else signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+ });
+ try{
+  const pending=otaRequest('/radio-ota/DEMO',{signal:owner.signal,timeoutMs:1000});
+  owner.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  assert.equal(calls,1);
+  await assert.rejects(otaRequest('/radio-ota/OTHER',{signal:owner.signal,timeoutMs:1000}),{name:'AbortError'});
+ }finally{globalThis.fetch=original;}
+});
+
+test('OTA requests preserve payload, errors and timeout scope through body reading', async () => {
+ const original=globalThis.fetch;
+ try{
+  globalThis.fetch=async (url,options)=>{
+   assert.equal(url,'/api/radio-ota/DEMO/settings');
+   assert.equal(options.body,JSON.stringify({bridge:'COM4'}));
+   assert.equal(options.headers['Content-Type'],'application/json');
+   return {ok:false,status:409,json:async()=>({error:'an update is running'})};
+  };
+  await assert.rejects(otaRequest('/radio-ota/DEMO/settings',{method:'PUT',body:{bridge:'COM4'},timeoutMs:1000}),/an update is running/);
+  globalThis.fetch=async (_url,{signal})=>({ok:true,status:200,json:()=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))});
+  await assert.rejects(otaRequest('/radio-ota/DEMO',{timeoutMs:10}),/did not respond/);
+ }finally{globalThis.fetch=original;}
+});
+
+test('non-JSON HTTP errors keep their status and successful malformed responses fail explicitly', async () => {
+ const original=globalThis.fetch;
+ try{
+  for(const status of [401,403,500,503]){
+   const originalWindow=globalThis.window;
+   globalThis.window={location:{hash:''}};
+   try{
+    globalThis.fetch=async()=>new Response('<html>Unavailable</html>',{status,headers:{'Content-Type':'text/html'}});
+    await assert.rejects(otaRequest('/radio-ota/DEMO'),error=>error.message===`HTTP ${status}`);
+    if(status===401)assert.equal(globalThis.window.location.hash,'#/login');
+   }finally{
+    if(originalWindow===undefined)delete globalThis.window;
+    else globalThis.window=originalWindow;
+   }
+  }
+  for(const body of ['','<html>Not JSON</html>','{"incomplete":']){
+   globalThis.fetch=async()=>new Response(body,{status:200});
+   await assert.rejects(otaRequest('/radio-ota/DEMO'),/Invalid JSON response from Graywolf \(HTTP 200\)/);
+  }
+  globalThis.fetch=async()=>new Response('null',{status:503});
+  await assert.rejects(otaRequest('/radio-ota/DEMO'),error=>error.message==='HTTP 503');
+  globalThis.fetch=async()=>new Response('{"state":"ready"}',{status:200});
+  assert.deepEqual(await otaRequest('/radio-ota/DEMO'),{state:'ready'});
+ }finally{globalThis.fetch=original;}
+});
+
+test('body-read cancellation and transport errors are not mistaken for bad JSON', async () => {
+ const original=globalThis.fetch;
+ try{
+  for(const cause of [new DOMException('Reading cancelled','AbortError'),new TypeError('Connection lost')]){
+   globalThis.fetch=async()=>({ok:false,status:503,json:async()=>{throw cause;}});
+   await assert.rejects(otaRequest('/radio-ota/DEMO'),error=>error===cause);
+  }
+ }finally{globalThis.fetch=original;}
+});
 
 test('SF5/SF6 are selectable for SX126x targets, never for TTGO target profiles',()=>{
  for(const board of ['heltec-v3','qrp-labs-lightgateway-plus']) {
