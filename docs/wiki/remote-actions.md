@@ -279,7 +279,8 @@ never replaces edits, and outside clicks do not dismiss the OTA modal.
 **Generate route key (initial setup)** uses browser crypto.getRandomValues for
 32 bytes encoded as 43 Base64URL characters. It does not provision devices.
 Normal updates reuse the existing shared route key; blank preserves the saved
-key for the same relay. A replacement requires explicit browser confirmation.
+key even when saving a direct route or changing relays. Direct transfers do not
+use the retained key. A replacement requires explicit browser confirmation.
 Saved secrets remain write-only; copy failures select the visible draft for
 manual Ctrl+C. Initial keys are provisioned before deployment, not by visiting
 remote relays during each update.
@@ -403,9 +404,23 @@ an explicit error, never an empty success. Body-read cancellation and transport
 errors propagate unchanged; the request timeout remains active during reading.
 Only running jobs have a progress bar; persisted terminal results are labelled
 Previous attempt with station/start time, without an active-looking 100% bar.
+Request errors appear in the fixed modal footer, visible even when the form is
+scrolled to the bottom. The drawer browser test checks desktop/mobile bounds
+and the computed theme danger color, including outside the form's `.ota` block.
+Relay and target must have distinct Station-tab Callsign-SSIDs: the firmware
+rejects identical route peers in `RF_ROUTE::setRadioRoute`, independently of
+tactical RF names. Graywolf reports this explicitly before starting a job;
+removing its guard would not make shared-identity routing work.
 Tests: `scripts/screenshots/radio-ota-lifecycle-test.mjs` (same-component reopen,
 target switch, late replies, stalled POST, history reload and active completion),
 plus request-abort/timeout tests in `radioOta.test.js`.
+
+Settings responses omit an empty `relay_recipient`. Normalize it to an empty
+string after GET, save and draft restoration: binding `undefined` to the input
+raises Svelte `props_invalid_value` and interrupts the route editor, including
+its key controls. `scripts/screenshots/radio-ota-drawer-test.mjs` exercises the
+actual command drawer with omitted fields, saves, reopening and retained route
+keys. Browser mocks must match the server's `omitempty` responses.
 
 `RadioOtaModal.svelte` derives primitive station/open values before its
 initialization effect. A parent `conversation.key` getter can track the whole

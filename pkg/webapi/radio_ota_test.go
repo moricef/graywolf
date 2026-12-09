@@ -136,6 +136,30 @@ func TestRadioOTARejectsSharedPortInvalidImageAndMissingKey(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 }
+func TestRadioOTASharedSignedIdentityExplainsFirmwareLimit(t *testing.T) {
+	srv, mux := newRemoteCommandTestServer(t, nil)
+	created := createTestCommandCredential(t, mux)
+	srv.otaInit.Do(func() { srv.radioOTA = radioota.New(t.TempDir(), nil) })
+	relay := requestJSON(t, mux, "POST", "/api/remote-actions/command-credentials", map[string]any{"name": "relay", "target_call": "FLGSTF", "signed_target": created.SignedTarget, "secret_b64url": testRemoteCommandSecret})
+	if relay.Code != 201 {
+		t.Fatal(relay.Body.String())
+	}
+	cfg := otaTestConfig()
+	cfg.Via, cfg.RelayRecipient, cfg.RouteSecret = created.SignedTarget, "FLGSTF", testRemoteCommandSecret
+	if err := srv.ota().Save(created.TargetCall, cfg); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/radio-ota/"+created.TargetCall+"/preflight?expected_version=new", bytes.NewReader(otaTestImage()))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "distinct Station-tab Callsign-SSIDs") {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if srv.ota().Active() {
+		t.Fatal("invalid route started a radio job")
+	}
+}
+
 func TestRadioOTASettingsSurviveRestartWithoutSecretExposure(t *testing.T) {
 	root := t.TempDir()
 	s := radioota.New(root, nil)

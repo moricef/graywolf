@@ -150,6 +150,31 @@ func TestPauseAndActivationGuard(t *testing.T) {
 	close(release)
 	wait(t, s, "X")
 }
+func TestRouteSecretSurvivesDirectAndRelayChanges(t *testing.T) {
+	root := t.TempDir()
+	s := New(root, nil)
+	cfg := settings()
+	cfg.Via, cfg.RouteSecret = "RELAY", secret
+	if err := s.Save("X", cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, via := range []string{"", "OTHER", "RELAY"} {
+		cfg.Via, cfg.RouteSecret = via, ""
+		if err := s.Save("X", cfg); err != nil {
+			t.Fatal(err)
+		}
+		reloaded := New(root, nil)
+		public, err := reloaded.Settings("X")
+		if err != nil || !public.HasRouteSecret || public.RouteSecret != "" {
+			t.Fatalf("via %q: %+v %v", via, public, err)
+		}
+		private, err := reloaded.load("X")
+		if err != nil || private.RouteSecret != secret {
+			t.Fatalf("saved key changed for via %q", via)
+		}
+	}
+}
+
 func TestPrivateRouteSecretValidationAndStableCounters(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, func(args []string, out io.Writer) error {

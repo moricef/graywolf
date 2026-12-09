@@ -69,7 +69,7 @@
       busy = false; pendingAction = ''; ready = false; engineError = '';
       options = {expected_version:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false};
       const draft = otaDraft(destination);
-      if (draft) { cfg = draft.settings; frequencies = draft.frequencies; editing = true; loaded = true; }
+      if (draft) { cfg = { ...draft.settings, relay_recipient: draft.settings.relay_recipient || '' }; frequencies = draft.frequencies; editing = true; loaded = true; }
       refresh(destination, !draft, requestGeneration);
     });
     otaRequest('/kiss/available-serial-ports', {signal:requests.signal}).then(p => { if (isCurrent(destination, requestGeneration)) ports = p; }).catch(() => {});
@@ -123,7 +123,7 @@
       body.chain = cfg.via ? parseRelayChain(cfg.chain_text) : []; delete body.chain_text;
       const saved = await otaRequest(`${base}/settings`, {method: 'PUT', body, signal:sessionController?.signal});
       if (!isCurrent(destination, requestGeneration)) return;
-      cfg = { ...saved, chain_text: formatRelayChain(saved.chain), route_secret: '' };
+      cfg = { ...saved, relay_recipient: saved.relay_recipient || '', chain_text: formatRelayChain(saved.chain), route_secret: '' };
       discardOtaDraft(target); editing = false; showRouteKey = false; routeKeyNotice = '';
     }
     catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
@@ -198,7 +198,6 @@
     <div class="ota">
       <p>Firmware transfer is included in Graywolf. No Python or external scripts are required.</p>
       <p>Controller: {controller || 'loading…'} · RF recipient: {target} · Signed station: {signedTarget || 'loading…'}. The installed control key is used.</p>
-      {#if err}<p role="alert" class="error">{err}</p>{/if}
       {#if loaded && !ready}<p role="alert" class="error">{engineError}</p>{/if}
       {#if cfg}
         <div class="settings-heading">
@@ -333,10 +332,14 @@
       {:else}<p>Loading station settings…</p>{/if}
     </div>
   </Modal.Body>
-  <Modal.Footer><Button variant="secondary" onclick={() => open = false}>Close</Button></Modal.Footer>
+  <Modal.Footer>
+    {#if err}<p role="alert" class="error action-error">{err}</p>{/if}
+    <Button variant="secondary" onclick={() => open = false}>Close</Button>
+  </Modal.Footer>
 </Modal>
 
 <style>
+  .action-error { margin:0; flex:1; min-width:0; overflow-wrap:anywhere; max-height:30dvh; overflow-y:auto; }
   .bad-key { color: var(--color-danger, #d9534f); }
  :global(.radio-ota-modal) {width:min(760px,96vw);max-height:calc(100dvh - 24px)}
  :global(.radio-ota-modal > .modal-header) {gap:12px;padding:12px 16px}
@@ -346,7 +349,7 @@
 
  .ota {display:flex;flex-direction:column;gap:10px;max-width:700px}
  .ota p {font-size:12px;margin:0;color:var(--color-text-muted)}
- .ota .error {color:var(--color-danger,#cf4040)}
+ .ota .error, .action-error {color:var(--color-danger,#cf4040)}
  fieldset {display:flex;flex-direction:column;gap:6px;border:1px solid var(--color-border);padding:12px;min-width:0}
  legend,label {font-size:12px} input,select {padding:7px;background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:4px;min-width:0}
  .profiles {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}

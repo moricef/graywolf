@@ -305,11 +305,19 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 			rf = cfg.Via
 		}
 		relayCredential, e := s.remoteActions.Commands().GetByTarget(r.Context(), rf)
-		if e != nil || relayCredential.SignedTarget != cfg.Via {
+		if e != nil {
 			badRequest(w, "install the relay control key with its RF recipient and signed Callsign-SSID before preparing this route")
 			return
 		}
-		if rf == target || cfg.Via == credential.SignedTarget || cfg.Via == source {
+		if relayCredential.SignedTarget == credential.SignedTarget {
+			badRequest(w, "relay and target share the signed identity "+relayCredential.SignedTarget+"; the current firmware requires distinct Station-tab Callsign-SSIDs for relay and target, even with different tactical RF names; use a direct transfer or configure distinct station identities and update their control credentials")
+			return
+		}
+		if relayCredential.SignedTarget != cfg.Via {
+			badRequest(w, "relay identity must match its Station-tab Callsign-SSID: the installed relay credential uses "+relayCredential.SignedTarget+"; put its tactical name in Relay RF recipient, not Relay Callsign-SSID")
+			return
+		}
+		if rf == target || cfg.Via == source {
 			badRequest(w, "controller, relay and target must be distinct stations")
 			return
 		}

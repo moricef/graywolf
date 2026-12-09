@@ -358,11 +358,8 @@ func (s *Service) Save(target string, cfg Settings) error {
 	if e != nil {
 		return e
 	}
-	if cfg.RouteSecret == "" && cfg.Via == old.Via {
+	if cfg.RouteSecret == "" {
 		cfg.RouteSecret = old.RouteSecret
-	}
-	if cfg.Via == "" {
-		cfg.RouteSecret = ""
 	}
 	cfg.HasRouteSecret = false
 	cfg.RouteKeyFingerprint = ""
