@@ -1042,6 +1042,19 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 		}
 		if e.clock.Now().Sub(lastHeard) > 90*time.Second {
 			status, err := server.request(opServeStatus, 0, nil, 0, 3)
+			if errors.Is(err, errRadioTimeout) {
+				// A serving station that gave up is back on the normal profile.
+				if err = e.bridgeProfile(false); err != nil {
+					return err
+				}
+				server.fast, server.responseTimeout = false, e.normalTimeout
+				status, err = server.request(opServeStatus, 0, nil, 0, 2)
+				if perr := e.bridgeProfile(true); perr != nil {
+					return perr
+				}
+				server.fast, server.responseTimeout = true, e.responseTimeout
+				lastKeep = e.clock.Now()
+			}
 			switch {
 			case errors.Is(err, errRadioTimeout):
 				if e.clock.Now().Sub(lastHeard) > 10*time.Minute {

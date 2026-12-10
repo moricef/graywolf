@@ -34,6 +34,8 @@ type servePort struct {
 	// While serving, the target's answers to the serving station reach the bridge.
 	serving   bool
 	servedPos uint32
+	started   time.Time
+	fast      bool // bridge profile, as set by PROFILE 0/1
 	pauseAt   uint32
 	stopped   bool
 	listening bool // the serving station is in its listening window
@@ -92,6 +94,9 @@ func (s *servePort) reply(op, status byte, offset uint32, body []byte) {
 
 func (s *servePort) Write(b []byte) (int, error) {
 	line := strings.TrimSpace(string(b))
+	if strings.HasPrefix(line, "PROFILE ") {
+		s.fast = line == "PROFILE 1"
+	}
 	if !strings.HasPrefix(line, "TX ") {
 		return s.fakeOTA.Write(b)
 	}
@@ -154,6 +159,7 @@ func (s *servePort) Write(b []byte) (int, error) {
 			return len(b), nil
 		}
 		s.reply(op, 0, offset, nil)
+		s.started = s.clock.at
 		if s.fail == "" {
 			s.serving, s.servedPos = true, binary.BigEndian.Uint32(body[56:60])
 		}
@@ -164,6 +170,17 @@ func (s *servePort) Write(b []byte) (int, error) {
 		s.serving, s.stopped = false, true
 		s.reply(op, 0, offset, nil)
 	case opServeStatus:
+		if s.fail == "gave-up" {
+			if s.fast {
+				return len(b), nil // the serving station is back on the normal profile
+			}
+			body := []byte{serveFailed, 3}
+			body = binary.BigEndian.AppendUint32(body, 4096)
+			body = binary.BigEndian.AppendUint32(body, uint32(len(s.running)))
+			body = binary.BigEndian.AppendUint32(body, 0)
+			s.reply(op, 0, offset, body)
+			return len(b), nil
+		}
 		s.polls++
 		state, failure, position := byte(1), byte(0), uint32(0)
 		if s.polls >= 3 {
@@ -306,5 +323,17 @@ func TestServedFailureReachesTheJob(t *testing.T) {
 	}, nil)
 	if j.State != "failed" || j.Error != "serving station F4MLV-10 does not run this image." {
 		t.Fatalf("%+v", j)
+	}
+}
+
+func TestServedTransferFindsAServingStationThatGaveUp(t *testing.T) {
+	s := newServePort("gave-up")
+	var out bytes.Buffer
+	err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock)
+	if err == nil || !strings.Contains(err.Error(), "failure 3") {
+		t.Fatal(err, out.String())
+	}
+	if elapsed := s.clock.at.Sub(s.started); elapsed > 4*time.Minute {
+		t.Fatal("a serving station back on the normal profile must be found quickly", elapsed)
 	}
 }
