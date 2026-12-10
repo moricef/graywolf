@@ -276,3 +276,17 @@ func TestServedTransferPauseStopsTheServingStation(t *testing.T) {
 		t.Fatal("a stopped serve is a clean pause", out.String())
 	}
 }
+
+func TestServedTransferKeepsTheBridgeOnTheTransferProfile(t *testing.T) {
+	s := newServePort("")
+	s.image = bytes.Repeat([]byte{0x5a}, 300000)
+	s.image[0] = 0xe9
+	s.running = s.image
+	var out bytes.Buffer
+	if err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if n := strings.Count(out.String(), "PROFILE 1"); n < 4 {
+		t.Fatal("transfer profile renewals during a 220-second serve", n)
+	}
+}

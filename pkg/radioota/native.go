@@ -1024,8 +1024,16 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 // station transmits almost continuously and rarely hears a request; it is
 // asked for its state only when the target has been silent for a while.
 func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32) error {
-	started, lastHeard := e.clock.Now(), e.clock.Now()
+	started, lastHeard, lastKeep := e.clock.Now(), e.clock.Now(), e.clock.Now()
 	for {
+		// The bridge leaves the transfer profile after 300 s without a
+		// transmission; this engine only listens, so it renews the profile.
+		if e.clock.Now().Sub(lastKeep) > 60*time.Second {
+			if err := e.bridgeProfile(true); err != nil {
+				return err
+			}
+			lastKeep = e.clock.Now()
+		}
 		if err := e.checkPause(); err != nil {
 			return err
 		}
