@@ -55,6 +55,12 @@ func (s *servePort) Write(b []byte) (int, error) {
 		return 0, errors.New("bad frame")
 	}
 	if !bytes.Equal(raw[27:35], identity(s.name)) {
+		if raw[4] == opPrepare && s.fakeOTA.manifestCount > 0 {
+			// Firmware: PREPARE_FAST needs pages.state == IDLE.
+			s.rx.WriteString("TXDONE 0\n")
+			s.fakeOTA.reply(opPrepare, 1, 0, nil)
+			return len(b), nil
+		}
 		if raw[4] == opServeSource {
 			s.targetOps = append(s.targetOps, raw[4])
 			s.authorised = strings.TrimRight(string(raw[35:43]), "\x00")

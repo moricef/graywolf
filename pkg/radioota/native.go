@@ -956,6 +956,21 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	binary.BigEndian.PutUint32(manifest[:4], total)
 	copy(manifest[4:36], sha[:])
 	binary.BigEndian.PutUint32(manifest[36:], e.boardID)
+	// Both stations switch before the manifest: a target with an open
+	// manifest refuses a profile change, as in the controller's own transfer.
+	if _, err := server.hello(3); err != nil {
+		return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
+	}
+	if _, err := server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 3); err != nil {
+		return radioReply{}, fmt.Errorf("serving station transfer profile: %w", err)
+	}
+	if err := e.enterFast(); err != nil {
+		return radioReply{}, err
+	}
+	server.fast, server.responseTimeout = true, e.responseTimeout
+	if _, err := server.request(opStatus, 0, nil, 0, 8); err != nil {
+		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
+	}
 	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
 	if err != nil {
 		return radioReply{}, err
@@ -966,19 +981,6 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	}
 	if _, err = e.request(opServeSource, 0, identity(e.serveAddress), 0, 8); err != nil {
 		return radioReply{}, fmt.Errorf("target refused the serving station: %w", err)
-	}
-	if _, err = server.hello(3); err != nil {
-		return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
-	}
-	if _, err = server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 3); err != nil {
-		return radioReply{}, fmt.Errorf("serving station transfer profile: %w", err)
-	}
-	if err = e.enterFast(); err != nil {
-		return radioReply{}, err
-	}
-	server.fast, server.responseTimeout = true, e.responseTimeout
-	if _, err = server.request(opStatus, 0, nil, 0, 8); err != nil {
-		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
 	}
 	body := append(append([]byte{}, identity(e.target)...), e.nonce[:]...)
 	body = binary.BigEndian.AppendUint32(body, total)
