@@ -35,6 +35,8 @@ type servePort struct {
 	servedPos uint32
 	pauseAt   uint32
 	stopped   bool
+	listening bool // the serving station is in its listening window
+	pages     int
 }
 
 func (s *servePort) Read(b []byte) (int, error) {
@@ -47,6 +49,8 @@ func (s *servePort) Read(b []byte) (int, error) {
 		op, payload := byte(opWindowQuery), []byte{}
 		if s.servedPos < total {
 			s.servedPos = min(total, s.servedPos+4096)
+			s.pages++
+			s.listening = s.pages%3 == 0
 		} else {
 			op, s.serving = opWindowFinish, false
 			copy(s.fakeOTA.received, s.running)
@@ -153,6 +157,9 @@ func (s *servePort) Write(b []byte) (int, error) {
 			s.serving, s.servedPos = true, binary.BigEndian.Uint32(body[56:60])
 		}
 	case opServeStop:
+		if !s.listening {
+			return len(b), nil // transmitting: the order is not heard
+		}
 		s.serving, s.stopped = false, true
 		s.reply(op, 0, offset, nil)
 	case opServeStatus:
