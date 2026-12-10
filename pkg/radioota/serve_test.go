@@ -182,6 +182,9 @@ func (s *servePort) Write(b []byte) (int, error) {
 		s.serving, s.stopped = false, true
 		s.reply(op, 0, offset, nil)
 	case opServeStatus:
+		if s.fail == "session-lost" {
+			return len(b), nil // restarted: the old session is ignored
+		}
 		if s.fail == "restarted" || s.restarted {
 			body := []byte{0, 0}
 			body = binary.BigEndian.AppendUint32(body, 0)
@@ -378,7 +381,7 @@ func TestServedTransferRestartsTheServingStationOnRequest(t *testing.T) {
 	s.restartAt = 8192
 	var out bytes.Buffer
 	err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock)
-	if err == nil || !strings.Contains(err.Error(), "no longer serving") || !s.restarted {
+	if err == nil || !strings.Contains(err.Error(), "restarted on request") || !s.restarted {
 		t.Fatal(err, s.restarted)
 	}
 	for _, event := range []string{"serve_restart_requested", "serve_restart_sent"} {
@@ -388,5 +391,19 @@ func TestServedTransferRestartsTheServingStationOnRequest(t *testing.T) {
 	}
 	if s.pending || s.fakeOTA.running != 0x10000 {
 		t.Fatal("no activation after a serving station restart")
+	}
+}
+
+func TestServedTransferFindsARestartedStationThroughANewSession(t *testing.T) {
+	s := newServePort("session-lost")
+	var out bytes.Buffer
+	err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock)
+	if err == nil || !strings.Contains(err.Error(), "no longer serving") {
+		t.Fatal(err)
+	}
+	// Found through a new session on the slow normal profile, well before the
+	// 10-minute silence limit.
+	if elapsed := s.clock.at.Sub(s.started); elapsed > 6*time.Minute {
+		t.Fatal(elapsed)
 	}
 }

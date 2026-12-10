@@ -1043,6 +1043,8 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 			e.emit("serve_restart_requested", map[string]any{"server": e.serveFrom})
 			if e.orderServer(server, opRestart) {
 				e.emit("serve_restart_sent", map[string]any{"server": e.serveFrom})
+				// It restarts without its session: the transfer cannot continue.
+				return errors.New("serving station restarted on request; resume to continue")
 			} else {
 				e.emit("serve_restart_unconfirmed", map[string]any{"server": e.serveFrom})
 			}
@@ -1059,7 +1061,14 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 					return err
 				}
 				server.fast, server.responseTimeout = false, e.normalTimeout
-				status, err = server.request(opServeStatus, 0, nil, 0, 2)
+				status, err = server.request(opServeStatus, 0, nil, 0, 1)
+				if errors.Is(err, errRadioTimeout) {
+					// A restarted station ignores the old session: a new one
+					// proves it is up and no longer serving.
+					if _, herr := server.hello(1); herr == nil {
+						return errors.New("serving station is no longer serving (restarted?); resume to continue")
+					}
+				}
 				if perr := e.bridgeProfile(true); perr != nil {
 					return perr
 				}
