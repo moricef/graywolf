@@ -998,6 +998,9 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	e.emit("serve_started", map[string]any{"server": e.serveFrom, "written": start, "total": total})
 	started := e.clock.Now()
 	if err = e.followServing(server, start, total); err != nil {
+		// Pause or failure: the serving station stops and releases the target,
+		// whose durable progress is kept for a later resume.
+		e.stopServing(server)
 		return radioReply{}, err
 	}
 	// Both stations return to the normal profile on their own.
@@ -1076,5 +1079,21 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 			written = r.Written
 			e.emit("serve_progress", map[string]any{"written": written, "total": total})
 		}
+	}
+}
+
+// stopServing orders the serving station to stop. It hears little while it
+// sends, so the order is repeated; it then returns the target to its normal
+// profile itself. This controller leaves the transfer profile either way.
+func (e *nativeEngine) stopServing(server *nativeEngine) {
+	server.closing = true // a pause request must not block the stop order
+	_, err := server.request(opServeStop, 0, nil, 0, 8)
+	if err != nil {
+		e.emit("serve_stop_unconfirmed", map[string]any{"server": e.serveFrom, "error": err.Error()})
+	} else {
+		e.emit("serve_stopped", map[string]any{"server": e.serveFrom})
+	}
+	if e.fast {
+		_ = e.bridgeProfile(false)
 	}
 }

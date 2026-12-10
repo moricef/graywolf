@@ -33,9 +33,15 @@ type servePort struct {
 	// While serving, the target's answers to the serving station reach the bridge.
 	serving   bool
 	servedPos uint32
+	pauseAt   uint32
+	stopped   bool
 }
 
 func (s *servePort) Read(b []byte) (int, error) {
+	if s.serving && s.pauseAt != 0 && s.servedPos >= s.pauseAt {
+		os.WriteFile(s.pauseFile, []byte("pause"), 0600)
+		s.pauseAt = 0
+	}
 	if s.serving && s.rx.Len() == 0 {
 		total := uint32(len(s.running))
 		op, payload := byte(opWindowQuery), []byte{}
@@ -146,6 +152,9 @@ func (s *servePort) Write(b []byte) (int, error) {
 		if s.fail == "" {
 			s.serving, s.servedPos = true, binary.BigEndian.Uint32(body[56:60])
 		}
+	case opServeStop:
+		s.serving, s.stopped = false, true
+		s.reply(op, 0, offset, nil)
 	case opServeStatus:
 		s.polls++
 		state, failure, position := byte(1), byte(0), uint32(0)
@@ -237,5 +246,26 @@ func TestServedTransferFailures(t *testing.T) {
 	args := append(serveArgs(t, s), "--via", "F4MLV-11")
 	if err := runNative(args, &bytes.Buffer{}, func(string) (otaPort, error) { return s, nil }, s.clock); err == nil {
 		t.Fatal("a serving station with a relay route must be refused")
+	}
+}
+
+func TestServedTransferPauseStopsTheServingStation(t *testing.T) {
+	s := newServePort("")
+	s.pauseAt = 4096
+	var out bytes.Buffer
+	err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock)
+	if !errors.Is(err, errOperatorPause) {
+		t.Fatal(err, out.String())
+	}
+	if !s.stopped || s.serving || s.pending || s.fakeOTA.running != 0x10000 {
+		t.Fatal("pause must stop the serving station without activation")
+	}
+	for _, event := range []string{"serve_stopped", "controller_service_restored"} {
+		if !strings.Contains(out.String(), event) {
+			t.Fatal(event, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "restoration_unconfirmed") {
+		t.Fatal("a stopped serve is a clean pause", out.String())
 	}
 }
