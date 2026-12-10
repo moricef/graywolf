@@ -997,38 +997,8 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	}
 	e.emit("serve_started", map[string]any{"server": e.serveFrom, "written": start, "total": total})
 	started := e.clock.Now()
-	misses := 0
-	for {
-		if err = e.checkPause(); err != nil {
-			return radioReply{}, err
-		}
-		e.clock.Sleep(10 * time.Second)
-		status, err := server.request(opServeStatus, 0, nil, 0, 2)
-		if errors.Is(err, errRadioTimeout) {
-			// The serving station is often transmitting; its leases keep both stations up.
-			if misses++; misses > 18 {
-				return radioReply{}, errors.New("serving station stopped answering")
-			}
-			continue
-		}
-		if err != nil {
-			return radioReply{}, err
-		}
-		misses = 0
-		st := status.Serve
-		if st == nil {
-			return radioReply{}, errors.New("serving station sent no progress")
-		}
-		e.emit("serve_progress", map[string]any{"written": st.Position, "total": total, "repairs": st.Repairs})
-		if st.State == serveFailed {
-			return radioReply{}, fmt.Errorf("serving station stopped with failure %d at %d bytes", st.Failure, st.Position)
-		}
-		if st.State == serveDone {
-			break
-		}
-		if e.clock.Now().Sub(started) > 2*time.Hour {
-			return radioReply{}, errors.New("serving exceeded two hours")
-		}
+	if err = e.followServing(server, start, total); err != nil {
+		return radioReply{}, err
 	}
 	// Both stations return to the normal profile on their own.
 	if err = e.bridgeProfile(false); err != nil {
@@ -1044,4 +1014,67 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	}
 	e.emit("verified", map[string]any{"elapsed_s": e.clock.Now().Sub(started).Seconds(), "start_offset": start, "served_by": e.serveFrom, "reply": result.Proof})
 	return result, nil
+}
+
+// followServing listens to the target's answers to the serving station: they
+// carry the target's key, so they prove its durable progress. The serving
+// station transmits almost continuously and rarely hears a request; it is
+// asked for its state only when the target has been silent for a while.
+func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32) error {
+	started, lastHeard := e.clock.Now(), e.clock.Now()
+	for {
+		if err := e.checkPause(); err != nil {
+			return err
+		}
+		if e.clock.Now().Sub(started) > 2*time.Hour {
+			return errors.New("serving exceeded two hours")
+		}
+		if e.clock.Now().Sub(lastHeard) > 90*time.Second {
+			status, err := server.request(opServeStatus, 0, nil, 0, 3)
+			switch {
+			case errors.Is(err, errRadioTimeout):
+				if e.clock.Now().Sub(lastHeard) > 10*time.Minute {
+					return errors.New("neither the target nor the serving station is heard")
+				}
+			case err != nil:
+				return err
+			case status.Serve == nil:
+				return errors.New("serving station sent no progress")
+			case status.Serve.State == serveFailed:
+				return fmt.Errorf("serving station stopped with failure %d at %d bytes", status.Serve.Failure, status.Serve.Position)
+			case status.Serve.State == serveDone:
+				return nil
+			default:
+				lastHeard = e.clock.Now()
+			}
+			continue
+		}
+		line, err := e.bridge.line()
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(line, "RX ") {
+			continue
+		}
+		raw, err := hex.DecodeString(strings.TrimPrefix(line, "RX "))
+		if err != nil {
+			continue
+		}
+		r, err := decodeReply(e.key, e.serveAddress, e.target, raw)
+		if err != nil || r.Nonce != e.nonce {
+			continue
+		}
+		lastHeard = e.clock.Now()
+		if r.Op == opWindowFinish && r.Status == 0 && r.Written == total {
+			e.emit("serve_progress", map[string]any{"written": total, "total": total})
+			return nil // the target has checked the SHA-256
+		}
+		if r.Op == opWindowFinish && r.Status != 0 {
+			return fmt.Errorf("target refused the served image (status %d)", r.Status)
+		}
+		if r.Written > written && r.Written <= total {
+			written = r.Written
+			e.emit("serve_progress", map[string]any{"written": written, "total": total})
+		}
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // servePort adds a serving station B to the simulated target. B answers its
@@ -29,6 +30,39 @@ type servePort struct {
 	polls, servingPolls  int
 	fail                 string
 	targetOps, serverOps []byte
+	// While serving, the target's answers to the serving station reach the bridge.
+	serving   bool
+	servedPos uint32
+}
+
+func (s *servePort) Read(b []byte) (int, error) {
+	if s.serving && s.rx.Len() == 0 {
+		total := uint32(len(s.running))
+		op, payload := byte(opWindowQuery), []byte{}
+		if s.servedPos < total {
+			s.servedPos = min(total, s.servedPos+4096)
+		} else {
+			op, s.serving = opWindowFinish, false
+			copy(s.fakeOTA.received, s.running)
+			s.fakeOTA.committed = total
+		}
+		payload = append(payload, op, 0)
+		payload = binary.BigEndian.AppendUint32(payload, s.servedPos)
+		if op == opWindowQuery {
+			payload = binary.BigEndian.AppendUint32(payload, 0xffffffff)
+		}
+		raw := []byte{0x3c, 0xff, 0x7e, 2, 128}
+		raw = append(raw, s.fakeOTA.nonce[:]...)
+		raw = binary.BigEndian.AppendUint32(raw, 0)
+		raw = binary.BigEndian.AppendUint16(raw, uint16(len(payload)))
+		raw = append(raw, identity(s.target)...)
+		raw = append(raw, identity(s.address)...)
+		raw = append(raw, payload...)
+		raw = append(raw, independentTag(s.fakeOTA.key, "LORA-APRS-OTA2", raw)...)
+		fmt.Fprintf(&s.rx, "RX %x\n", raw)
+		s.clock.Sleep(3 * time.Second)
+	}
+	return s.fakeOTA.Read(b)
 }
 
 func (s *servePort) reply(op, status byte, offset uint32, body []byte) {
@@ -109,6 +143,9 @@ func (s *servePort) Write(b []byte) (int, error) {
 			return len(b), nil
 		}
 		s.reply(op, 0, offset, nil)
+		if s.fail == "" {
+			s.serving, s.servedPos = true, binary.BigEndian.Uint32(body[56:60])
+		}
 	case opServeStatus:
 		s.polls++
 		state, failure, position := byte(1), byte(0), uint32(0)
@@ -164,6 +201,12 @@ func TestServedTransferAuthorisesActivatesAndSendsNoBlocks(t *testing.T) {
 	}
 	if got := binary.BigEndian.Uint32(s.serveBody[56:60]); got != 0 {
 		t.Fatal("durable start", got)
+	}
+	if s.polls != 0 {
+		t.Fatal("progress came from the target's answers; the serving station is not polled", s.polls)
+	}
+	if n := strings.Count(out.String(), "serve_progress"); n < 3 {
+		t.Fatal("progress events", n)
 	}
 	for _, event := range []string{"serve_started", "serve_progress", "verified", "radio_confirmed"} {
 		if !strings.Contains(out.String(), event) {

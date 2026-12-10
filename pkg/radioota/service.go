@@ -663,7 +663,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 				}
 			}
 
-		case "page_committed":
+		case "page_committed", "serve_progress":
 			j.Written = event.Written
 			j.Phase = "sending"
 		case "verified":
