@@ -1,0 +1,192 @@
+package radioota
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// servePort adds a serving station B to the simulated target. B answers its
+// own authenticated session and, on SERVE, writes its running image into the
+// target as the firmware's page loop would.
+type servePort struct {
+	*fakeOTA
+	key                  []byte
+	name, address        string
+	nonce                [8]byte
+	counter              uint32
+	running              []byte
+	authorised           string
+	serveBody            []byte
+	polls, servingPolls  int
+	fail                 string
+	targetOps, serverOps []byte
+}
+
+func (s *servePort) reply(op, status byte, offset uint32, body []byte) {
+	payload := []byte{op, status, 0, 0, 0, 0}
+	payload = append(payload, body...)
+	raw := []byte{0x3c, 0xff, 0x7e, 2, 128}
+	raw = append(raw, s.nonce[:]...)
+	raw = binary.BigEndian.AppendUint32(raw, offset)
+	raw = binary.BigEndian.AppendUint16(raw, uint16(len(payload)))
+	raw = append(raw, identity(s.name)...)
+	raw = append(raw, identity(s.source)...)
+	raw = append(raw, payload...)
+	raw = append(raw, independentTag(s.key, "LORA-APRS-OTA2", raw)...)
+	fmt.Fprintf(&s.rx, "RX %x\n", raw)
+}
+
+func (s *servePort) Write(b []byte) (int, error) {
+	line := strings.TrimSpace(string(b))
+	if !strings.HasPrefix(line, "TX ") {
+		return s.fakeOTA.Write(b)
+	}
+	raw, err := hex.DecodeString(strings.TrimPrefix(line, "TX "))
+	if err != nil || len(raw) < 51 {
+		return 0, errors.New("bad frame")
+	}
+	if !bytes.Equal(raw[27:35], identity(s.name)) {
+		if raw[4] == opServeSource {
+			s.targetOps = append(s.targetOps, raw[4])
+			s.authorised = strings.TrimRight(string(raw[35:43]), "\x00")
+			if s.fail == "unauthorised" {
+				s.rx.WriteString("TXDONE 0\n")
+				s.fakeOTA.reply(opServeSource, 2, 0, nil)
+				return len(b), nil
+			}
+			s.rx.WriteString("TXDONE 0\n")
+			s.fakeOTA.reply(opServeSource, 0, 0, nil)
+			return len(b), nil
+		}
+		return s.fakeOTA.Write(b)
+	}
+	s.rx.WriteString("TXDONE 0\n")
+	if !hmac.Equal(raw[len(raw)-16:], independentTag(s.key, "LORA-APRS-OTA2", raw[:len(raw)-16])) {
+		return len(b), nil
+	}
+	op, offset, body := raw[4], binary.BigEndian.Uint32(raw[13:17]), raw[35:len(raw)-16]
+	s.serverOps = append(s.serverOps, op)
+	if op == opHello {
+		if offset <= s.counter {
+			return len(b), nil
+		}
+		s.counter = offset
+		s.nonce = [8]byte{7, 7, 7, 7, 7, 7, 7, byte(offset)}
+		s.reply(op, 0, offset, nil)
+		return len(b), nil
+	}
+	if !bytes.Equal(raw[5:13], s.nonce[:]) {
+		return len(b), nil
+	}
+	switch op {
+	case opPrepare, opStatus:
+		s.reply(op, 0, offset, nil)
+	case opServe:
+		s.serveBody = append([]byte{}, body...)
+		size := binary.BigEndian.Uint32(body[16:20])
+		if len(body) != 64 || s.authorised != s.address || !bytes.Equal(body[:8], identity(s.target)) ||
+			!bytes.Equal(body[8:16], s.fakeOTA.nonce[:]) || int(size) != len(s.running) {
+			s.reply(op, 1, offset, nil)
+			return len(b), nil
+		}
+		if s.fail == "other-image" {
+			s.reply(op, 4, offset, nil)
+			return len(b), nil
+		}
+		s.reply(op, 0, offset, nil)
+	case opServeStatus:
+		s.polls++
+		state, failure, position := byte(1), byte(0), uint32(0)
+		if s.polls >= 3 {
+			if s.fail == "serve-fails" {
+				state, failure = serveFailed, 3
+			} else {
+				// The page loop is complete: the target holds every page.
+				copy(s.fakeOTA.received, s.running)
+				s.fakeOTA.committed = uint32(len(s.running))
+				state, position = serveDone, uint32(len(s.running))
+			}
+		}
+		body := []byte{state, failure}
+		body = binary.BigEndian.AppendUint32(body, position)
+		body = binary.BigEndian.AppendUint32(body, uint32(len(s.running)))
+		body = binary.BigEndian.AppendUint32(body, 3)
+		s.reply(op, 0, offset, body)
+	default:
+		s.reply(op, 1, offset, nil)
+	}
+	return len(b), nil
+}
+
+func serveArgs(t *testing.T, s *servePort) []string {
+	args := nativeArgs(t, s.fakeOTA)
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "serve.key")
+	if err := os.WriteFile(keyFile, []byte(base64.RawURLEncoding.EncodeToString(s.key)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return append(args, "--serve-from", s.name, "--serve-address", s.address, "--serve-key-file", keyFile)
+}
+
+func newServePort(fail string) *servePort {
+	p := newFakeOTA(0x54474732)
+	p.image = bytes.Repeat([]byte{0x5a}, 9000)
+	p.image[0] = 0xe9
+	return &servePort{fakeOTA: p, key: bytes.Repeat([]byte{0x33}, 32), name: "F4MLV-10", address: "F4MLV-10", running: p.image, fail: fail}
+}
+
+func TestServedTransferAuthorisesActivatesAndSendsNoBlocks(t *testing.T) {
+	s := newServePort("")
+	var out bytes.Buffer
+	if err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if len(s.dataOffsets) != 0 {
+		t.Fatalf("controller sent %d firmware blocks itself", len(s.dataOffsets))
+	}
+	if s.authorised != "F4MLV-10" || !bytes.Equal(s.received, s.image) || s.pending {
+		t.Fatal("served image not authorised, received or confirmed")
+	}
+	if got := binary.BigEndian.Uint32(s.serveBody[56:60]); got != 0 {
+		t.Fatal("durable start", got)
+	}
+	for _, event := range []string{"serve_started", "serve_progress", "verified", "radio_confirmed"} {
+		if !strings.Contains(out.String(), event) {
+			t.Fatal(event, out.String())
+		}
+	}
+}
+
+func TestServedTransferFailures(t *testing.T) {
+	for fail, want := range map[string]string{
+		"unauthorised": "refused the serving station",
+		"other-image":  "does not run this image",
+		"serve-fails":  "failure 3",
+	} {
+		t.Run(fail, func(t *testing.T) {
+			s := newServePort(fail)
+			var out bytes.Buffer
+			err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatal(err)
+			}
+			if s.pending || s.fakeOTA.running != 0x10000 || len(s.dataOffsets) != 0 {
+				t.Fatal("no activation and no controller blocks after a failed serve")
+			}
+		})
+	}
+	s := newServePort("")
+	args := append(serveArgs(t, s), "--via", "F4MLV-11")
+	if err := runNative(args, &bytes.Buffer{}, func(string) (otaPort, error) { return s, nil }, s.clock); err == nil {
+		t.Fatal("a serving station with a relay route must be refused")
+	}
+}

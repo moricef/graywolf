@@ -60,6 +60,8 @@ export function otaStartPath(base, options) {
   for (const name of ['replace_existing', 'require_offline', 'exercise_confirm_timeout']) {
     if (options[name]) query.set(name, 'true');
   }
+  const server = (options.serve_from || '').trim().toUpperCase();
+  if (server) query.set('serve_from', server);
   return `${base}/firmware${query.size ? `?${query}` : ''}`;
 }
 

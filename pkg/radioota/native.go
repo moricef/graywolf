@@ -13,6 +13,7 @@ import (
 	"math"
 	"math/bits"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ type nativeEngine struct {
 	event                                         func(string, map[string]any)
 	boardID                                       uint32
 	retries                                       int
+	// Serving station: sends the image it runs; this engine only authorises.
+	serveFrom, serveAddress string
+	serveKey                []byte
 }
 
 func (e *nativeEngine) emit(name string, fields map[string]any) { e.event(name, fields) }
@@ -222,16 +226,7 @@ func (e *nativeEngine) enterFast() error {
 	if e.relay != "" && 32*(e.transfer.airtime(208)+20*time.Millisecond)+5*time.Second >= e.lease {
 		return errors.New("page burst exceeds radio profile lease")
 	}
-	payload := make([]byte, 14)
-	payload[0] = 2
-	binary.BigEndian.PutUint16(payload[1:3], 60)
-	p := e.transfer
-	binary.BigEndian.PutUint32(payload[3:7], p.Frequency)
-	binary.BigEndian.PutUint32(payload[7:11], p.Bandwidth)
-	payload[11] = byte(p.SF)
-	payload[12] = byte(p.CR)
-	payload[13] = byte(int8(p.Power))
-	if _, err := e.request(opPrepare, 0, payload, e.normalTimeout, 1); err != nil {
+	if _, err := e.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 1); err != nil {
 		if errors.Is(err, errRadioTimeout) {
 			e.emit("prepare_ack_missing", nil)
 			e.emit("waiting_for_profile_recovery", map[string]any{"seconds": 65})
@@ -250,6 +245,20 @@ func (e *nativeEngine) enterFast() error {
 	}
 	e.emit("fast_profile_confirmed", map[string]any{"lease_seconds": 60})
 	return nil
+}
+
+// fastPayload asks for the transfer profile under a 60-second activity lease.
+func (e *nativeEngine) fastPayload() []byte {
+	payload := make([]byte, 14)
+	payload[0] = 2
+	binary.BigEndian.PutUint16(payload[1:3], 60)
+	p := e.transfer
+	binary.BigEndian.PutUint32(payload[3:7], p.Frequency)
+	binary.BigEndian.PutUint32(payload[7:11], p.Bandwidth)
+	payload[11] = byte(p.SF)
+	payload[12] = byte(p.CR)
+	payload[13] = byte(int8(p.Power))
+	return payload
 }
 func (e *nativeEngine) returnNormal() error {
 	_, err := e.request(opReturn, 0, nil, 0, 3)
@@ -563,15 +572,22 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 			return err
 		}
 	}
-	if err = e.enterFast(); err != nil {
-		return err
-	}
 	sha := sha256.Sum256(image)
 	shaText := hex.EncodeToString(sha[:])
-	e.emit("image", map[string]any{"bytes": len(image), "sha256": shaText, "board_id": e.boardID, "initial": before})
-	verified, err := e.transferImage(image, sha)
-	if err != nil {
-		return err
+	var verified radioReply
+	if e.serveFrom != "" {
+		e.emit("image", map[string]any{"bytes": len(image), "sha256": shaText, "board_id": e.boardID, "initial": before, "served_by": e.serveFrom})
+		if verified, err = e.serveImage(image, sha); err != nil {
+			return err
+		}
+	} else {
+		if err = e.enterFast(); err != nil {
+			return err
+		}
+		e.emit("image", map[string]any{"bytes": len(image), "sha256": shaText, "board_id": e.boardID, "initial": before})
+		if verified, err = e.transferImage(image, sha); err != nil {
+			return err
+		}
 	}
 	proof, err := requireBoot(verified, "image verification")
 	if err != nil {
@@ -580,8 +596,10 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	if proof.Running != before.Running || proof.Boot != before.Boot {
 		return errors.New("boot partition changed before activation")
 	}
-	if err = e.returnNormal(); err != nil {
-		return err
+	if e.serveFrom == "" {
+		if err = e.returnNormal(); err != nil {
+			return err
+		}
 	}
 	if err = e.checkPause(); err != nil {
 		return err
@@ -714,6 +732,10 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	fs.SetOutput(io.Discard)
 	var port, source, target, keyFile, routeFile, relayKeyFile, relay, counter, imagePath, logPath, pause, profilesPath, boardText string
 	fs.StringVar(&relayKeyFile, "relay-key-file", "", "")
+	var serveFrom, serveAddress, serveKeyFile string
+	fs.StringVar(&serveFrom, "serve-from", "", "")
+	fs.StringVar(&serveAddress, "serve-address", "", "")
+	fs.StringVar(&serveKeyFile, "serve-key-file", "", "")
 	for name, dst := range map[string]*string{"bridge": &port, "source": &source, "target": &target, "key-file": &keyFile, "route-key-file": &routeFile, "via": &relay, "counter-file": &counter, "image": &imagePath, "log": &logPath, "pause-file": &pause, "radio-profiles": &profilesPath, "board-id": &boardText} {
 		fs.StringVar(dst, name, "", "")
 	}
@@ -813,6 +835,15 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 			return err
 		}
 	}
+	var serveKey []byte
+	if serveFrom != "" {
+		if relay != "" || serveAddress == "" || serveFrom == target || serveFrom == source {
+			return errors.New("a serving station needs a direct target, its own identity and its RF address")
+		}
+		if serveKey, err = loadKey(serveKeyFile); err != nil {
+			return err
+		}
+	}
 	image, err := os.ReadFile(imagePath)
 	if err != nil {
 		return err
@@ -856,6 +887,7 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	e.targetNormal = profiles.TargetNormal
 	e.relayKey = relayKey
 	e.chain = chain
+	e.serveFrom, e.serveAddress, e.serveKey = serveFrom, serveAddress, serveKey
 	defer func() {
 		closeErr := e.close()
 		retErr = errors.Join(retErr, closeErr)
@@ -907,4 +939,107 @@ func parseChain(text, source, target, first string) ([]hop, error) {
 		return nil, fmt.Errorf("at most %d relays after the first one", MaxChain)
 	}
 	return chain, nil
+}
+
+// serveImage has the serving station send the image it runs. The target gets
+// the signed manifest and the serving authorisation on the normal profile;
+// both stations then use the transfer profile, the serving station runs the
+// page loop, and this engine only polls its progress. The target checks the
+// SHA-256 at WINDOW_FINISH; activation stays with this engine.
+func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error) {
+	server := &nativeEngine{bridge: e.bridge, clock: e.clock, key: e.serveKey, source: e.source, target: e.serveFrom,
+		normal: e.normal, transfer: e.transfer, normalTimeout: e.normalTimeout, responseTimeout: e.normalTimeout,
+		windowTimeout: e.windowTimeout, counterFile: filepath.Join(filepath.Dir(e.counterFile), key(e.source+"\x00"+e.serveFrom)+".counter"),
+		pauseFile: e.pauseFile, event: e.event}
+	total := uint32(len(image))
+	manifest := make([]byte, 40)
+	binary.BigEndian.PutUint32(manifest[:4], total)
+	copy(manifest[4:36], sha[:])
+	binary.BigEndian.PutUint32(manifest[36:], e.boardID)
+	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
+	if err != nil {
+		return radioReply{}, err
+	}
+	start := initial.Written
+	if start > total || (start != total && start%4096 != 0) {
+		return radioReply{}, errors.New("invalid durable receiver offset")
+	}
+	if _, err = e.request(opServeSource, 0, identity(e.serveAddress), 0, 8); err != nil {
+		return radioReply{}, fmt.Errorf("target refused the serving station: %w", err)
+	}
+	if _, err = server.hello(3); err != nil {
+		return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
+	}
+	if _, err = server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 3); err != nil {
+		return radioReply{}, fmt.Errorf("serving station transfer profile: %w", err)
+	}
+	if err = e.enterFast(); err != nil {
+		return radioReply{}, err
+	}
+	server.fast, server.responseTimeout = true, e.responseTimeout
+	if _, err = server.request(opStatus, 0, nil, 0, 8); err != nil {
+		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
+	}
+	body := append(append([]byte{}, identity(e.target)...), e.nonce[:]...)
+	body = binary.BigEndian.AppendUint32(body, total)
+	body = append(body, sha[:]...)
+	body = binary.BigEndian.AppendUint32(body, e.boardID)
+	body = binary.BigEndian.AppendUint32(body, start)
+	body = binary.BigEndian.AppendUint32(body, uint32(e.windowTimeout/time.Millisecond))
+	if _, err = server.request(opServe, 0, body, 0, 4); err != nil {
+		var refused *protocolError
+		if errors.As(err, &refused) && refused.Status == 4 {
+			return radioReply{}, fmt.Errorf("serving station %s does not run this image", e.serveFrom)
+		}
+		return radioReply{}, err
+	}
+	e.emit("serve_started", map[string]any{"server": e.serveFrom, "written": start, "total": total})
+	started := e.clock.Now()
+	misses := 0
+	for {
+		if err = e.checkPause(); err != nil {
+			return radioReply{}, err
+		}
+		e.clock.Sleep(10 * time.Second)
+		status, err := server.request(opServeStatus, 0, nil, 0, 2)
+		if errors.Is(err, errRadioTimeout) {
+			// The serving station is often transmitting; its leases keep both stations up.
+			if misses++; misses > 18 {
+				return radioReply{}, errors.New("serving station stopped answering")
+			}
+			continue
+		}
+		if err != nil {
+			return radioReply{}, err
+		}
+		misses = 0
+		st := status.Serve
+		if st == nil {
+			return radioReply{}, errors.New("serving station sent no progress")
+		}
+		e.emit("serve_progress", map[string]any{"written": st.Position, "total": total, "repairs": st.Repairs})
+		if st.State == serveFailed {
+			return radioReply{}, fmt.Errorf("serving station stopped with failure %d at %d bytes", st.Failure, st.Position)
+		}
+		if st.State == serveDone {
+			break
+		}
+		if e.clock.Now().Sub(started) > 2*time.Hour {
+			return radioReply{}, errors.New("serving exceeded two hours")
+		}
+	}
+	// Both stations return to the normal profile on their own.
+	if err = e.bridgeProfile(false); err != nil {
+		return radioReply{}, err
+	}
+	e.clock.Sleep(2 * time.Second)
+	result, err := e.request(opWindowFinish, total, nil, 12*time.Second, 16)
+	if err != nil {
+		return radioReply{}, err
+	}
+	if result.Written != total {
+		return radioReply{}, errors.New("incomplete finished image")
+	}
+	e.emit("verified", map[string]any{"elapsed_s": e.clock.Now().Sub(started).Seconds(), "start_offset": start, "served_by": e.serveFrom, "reply": result.Proof})
+	return result, nil
 }

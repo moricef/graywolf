@@ -17,7 +17,7 @@
   let pendingAction = $state('');
   let showRouteKey = $state(false), routeKeyNotice = $state('');
   let controller = $state(''), signedTarget = $state(''), imageDetails = $state(null);
-  let options = $state({expected_version:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false});
+  let options = $state({expected_version:'', serve_from:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false});
   let frequencies = $state({normal:'',transfer:'',target_normal:''});
   let generation = 0;
   let sessionController;
@@ -67,7 +67,7 @@
       showRouteKey = false; routeKeyNotice = '';
       loaded = false; cfg = null; job = null; firmware = null; imageDetails = null; err = '';
       busy = false; pendingAction = ''; ready = false; engineError = '';
-      options = {expected_version:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false};
+      options = {expected_version:'', serve_from:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false};
       const draft = otaDraft(destination);
       if (draft) { cfg = { ...draft.settings, relay_recipient: draft.settings.relay_recipient || '', relay_name: draft.settings.relay_name ?? relayName(draft.settings) }; frequencies = draft.frequencies; editing = true; loaded = true; }
       refresh(destination, !draft, requestGeneration);
@@ -165,7 +165,7 @@
     if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
     const mode = options.exercise_confirm_timeout ? 'VALIDATION: withhold confirmation for 190 seconds, observe automatic rollback, reactivate and confirm.' : 'Activate and immediately confirm the new firmware.';
     const replacement = options.replace_existing ? 'Discard the inactive candidate and its resume point first.' : 'Keep the existing resume point.';
-    if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; uncompressed image.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}`)) return;
+    if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; uncompressed image.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${options.serve_from.trim() ? `Image sent by ${options.serve_from.trim().toUpperCase()}, which must already run it.` : 'Image sent by this controller.'}\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}`)) return;
     busy = true; err = '';
     pendingAction = 'Sending update request to Graywolf…';
     const destination = target, requestGeneration = generation;
@@ -300,6 +300,9 @@
             <label for="ota-expected-version">Expected firmware version</label>
             <input id="ota-expected-version" type="text" maxlength="40" bind:value={options.expected_version} placeholder="Version reported by the candidate, e.g. 4.0.2RXT-OTA2.2" required />
             <p>Use the firmware version announced by the candidate after reboot. The image descriptor may contain only the ESP-IDF version.</p>
+            <label for="ota-serve-from">Served by (optional, as named on the air)</label>
+            <Input id="ota-serve-from" bind:value={options.serve_from} maxlength={9} placeholder="FLGSTF" />
+            <p>A station that already runs exactly this image and hears the target directly sends it itself. Graywolf authorises the image, polls the progress and activates it; it sends no firmware blocks. The station needs a control key in Graywolf. Not available through a relay route.</p>
             <label><input type="checkbox" bind:checked={options.replace_existing} /> Discard the previous inactive candidate</label>
             <p>Destructive: removes its saved resume point. Leave unchecked to resume the same image.</p>
             <label><input type="checkbox" bind:checked={options.require_offline} /> Require target offline (Wi-Fi off, no active IP interface)</label>

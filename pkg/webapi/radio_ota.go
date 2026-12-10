@@ -38,6 +38,21 @@ func (s *Server) ota() *radioota.Service {
 			}
 			return credential.SecretBase64URL, nil
 		})
+		s.radioOTA.SetStationKeyResolver(func(rf string) (string, string, error) {
+			if s.remoteActions == nil {
+				return "", "", errors.New("authenticated control is unavailable")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			credential, err := s.remoteActions.Commands().GetByTarget(ctx, rf)
+			if err != nil {
+				return "", "", err
+			}
+			if credential.SignedTarget == "" {
+				return "", "", errors.New("control key has no signed identity")
+			}
+			return credential.SignedTarget, credential.SecretBase64URL, nil
+		})
 		s.radioOTA.SetCommandSigner(func(rf, signed, controller, command string) (string, uint64, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -309,7 +324,7 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 	if !ok {
 		return
 	}
-	opts := radioota.Options{PrepareRoute: true, PreflightOnly: preflight, ExpectedVersion: strings.TrimSpace(r.URL.Query().Get("expected_version"))}
+	opts := radioota.Options{PrepareRoute: true, PreflightOnly: preflight, ExpectedVersion: strings.TrimSpace(r.URL.Query().Get("expected_version")), ServeFrom: strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("serve_from")))}
 	for name, dst := range map[string]*bool{"replace_existing": &opts.ReplaceExisting, "require_offline": &opts.RequireOffline, "exercise_confirm_timeout": &opts.ExerciseConfirmTimeout} {
 		if values, present := r.URL.Query()[name]; present {
 			if len(values) != 1 || (values[0] != "true" && values[0] != "false") {

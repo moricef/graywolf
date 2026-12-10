@@ -182,6 +182,9 @@ type Options struct {
 	ReplaceExisting        bool   `json:"replace_existing"`
 	RequireOffline         bool   `json:"require_offline"`
 	ExerciseConfirmTimeout bool   `json:"exercise_confirm_timeout"`
+	// ServeFrom names, as heard on the air, a station that runs this exact
+	// image and sends it to the target itself; Graywolf only authorises.
+	ServeFrom string `json:"serve_from,omitempty"`
 }
 
 func (o Options) Validate() error {
@@ -214,6 +217,7 @@ type Job struct {
 	RouteProof                *BootProof `json:"route_proof,omitempty"`
 	RolesChanged              []string   `json:"roles_changed,omitempty"`
 	Relay                     string     `json:"relay,omitempty"`
+	ServeFrom                 string     `json:"serve_from,omitempty"`
 	RelayRecipient            string     `json:"relay_recipient,omitempty"`
 	Chain                     []Hop      `json:"chain,omitempty"`
 	RouteAuthenticated        bool       `json:"route_authenticated"`
@@ -252,6 +256,7 @@ type Service struct {
 	runner     Runner
 	signer     CommandSigner
 	controlKey func(string, string) (string, error)
+	stationKey func(string) (string, string, error)
 	jobs       map[string]*Job
 	active     string
 }
@@ -260,6 +265,14 @@ func (s *Service) SetControlKeyResolver(resolve func(string, string) (string, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.controlKey = resolve
+}
+
+// SetStationKeyResolver returns, for a station named on the air, the signed
+// identity and secret of its stored control key.
+func (s *Service) SetStationKeyResolver(resolve func(string) (string, string, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stationKey = resolve
 }
 
 func New(root string, runner Runner) *Service {
@@ -460,6 +473,36 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 		TargetNormal *Profile `json:"target_normal,omitempty"`
 	}{cfg.Normal, cfg.Transfer, cfg.TargetNormal})
 	files["profiles.json"] = profiles
+	var serveSigned, serveAddress string
+	if opts.ServeFrom != "" {
+		rf := strings.ToUpper(strings.TrimSpace(opts.ServeFrom))
+		if cfg.Via != "" {
+			return nil, errors.New("a serving station sends to a target it hears directly; clear the relay")
+		}
+		if s.stationKey == nil {
+			return nil, errors.New("serving station key resolver is unavailable")
+		}
+		signed, secret, err := s.stationKey(rf)
+		if err != nil {
+			return nil, fmt.Errorf("serving station %s needs a stored control key: %w", rf, err)
+		}
+		if err = validSecret(secret); err != nil {
+			return nil, err
+		}
+		if rf == target || signed == source {
+			return nil, errors.New("the serving station must be neither the target nor the controller")
+		}
+		// The serving station uses its Station-tab callsign, or its tactical
+		// name when it shares the target's callsign, as the firmware does.
+		serveSigned, serveAddress = signed, signed
+		if signed == signedTarget {
+			serveAddress = rf
+		}
+		if !address.MatchString(serveAddress) {
+			return nil, errors.New("serving station address must have at most 8 characters")
+		}
+		files["serve.key"] = []byte(secret)
+	}
 	if cfg.Via != "" {
 		files["route.key"] = []byte(cfg.RouteSecret)
 		if cfg.TargetNormal != nil && *cfg.TargetNormal != cfg.Normal {
@@ -515,6 +558,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	if opts.ExerciseConfirmTimeout {
 		args = append(args, "--exercise-confirm-timeout")
 	}
+	if opts.ServeFrom != "" {
+		args = append(args, "--serve-from", serveSigned, "--serve-address", serveAddress, "--serve-key-file", filepath.Join(dir, "serve.key"))
+	}
 	if cfg.Via != "" {
 		args = append(args, "--via", cfg.Via, "--route-key-file", filepath.Join(dir, "route.key"))
 		if len(cfg.Chain) > 0 {
@@ -525,7 +571,7 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 		}
 	}
 	sum := sha256.Sum256(image)
-	j := &Job{Relay: cfg.Via, RelayRecipient: cfg.RelayRecipient, Chain: cfg.Chain, Engine: "native-go", BoardID: board.ID, TargetBoard: cfg.TargetBoard, Source: source, SignedTarget: signedTarget, ExpectedVersion: opts.ExpectedVersion, BlockSize: 128, Options: opts, ID: id, Target: target, State: "running", Phase: "connecting", Total: len(image), SHA256: hex.EncodeToString(sum[:]), CanPause: true, Started: time.Now().UTC(), dir: dir}
+	j := &Job{ServeFrom: opts.ServeFrom, Relay: cfg.Via, RelayRecipient: cfg.RelayRecipient, Chain: cfg.Chain, Engine: "native-go", BoardID: board.ID, TargetBoard: cfg.TargetBoard, Source: source, SignedTarget: signedTarget, ExpectedVersion: opts.ExpectedVersion, BlockSize: 128, Options: opts, ID: id, Target: target, State: "running", Phase: "connecting", Total: len(image), SHA256: hex.EncodeToString(sum[:]), CanPause: true, Started: time.Now().UTC(), dir: dir}
 	s.jobs[target] = j
 	s.active = id
 	if e = s.persist(j); e != nil {

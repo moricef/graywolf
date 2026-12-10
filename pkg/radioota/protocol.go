@@ -28,6 +28,9 @@ const (
 	opRendezvous     byte = 33
 	opMaintain       byte = 34
 	opRelease        byte = 35
+	opServeSource    byte = 36
+	opServe          byte = 37
+	opServeStatus    byte = 38
 )
 
 var otaPrefix = []byte{0x3c, 0xff, 0x7e, 2}
@@ -68,7 +71,19 @@ type radioReply struct {
 	Connected, ActiveInterface bool
 	HasNetwork                 bool
 	Radio                      *radioState
+	Serve                      *serveState
 }
+
+// serveState is a serving station's progress (SERVE_STATUS).
+type serveState struct {
+	State, Failure           byte
+	Position, Total, Repairs uint32
+}
+
+const (
+	serveDone   = 5
+	serveFailed = 6
+)
 
 func decodeReply(key []byte, source, target string, b []byte) (radioReply, error) {
 	var r radioReply
@@ -93,6 +108,11 @@ func decodeReply(key []byte, source, target string, b []byte) (radioReply, error
 		}
 		r.HasBitmap = true
 		r.Bitmap = binary.BigEndian.Uint32(p[6:10])
+	case opServeStatus:
+		if len(p) != 20 || p[6] > serveFailed {
+			return r, errors.New("invalid serving status")
+		}
+		r.Serve = &serveState{State: p[6], Failure: p[7], Position: binary.BigEndian.Uint32(p[8:12]), Total: binary.BigEndian.Uint32(p[12:16]), Repairs: binary.BigEndian.Uint32(p[16:20])}
 	case opNetwork:
 		if len(p) != 9 || p[6] > 3 || p[7] > 1 || p[8] > 1 {
 			return r, errors.New("invalid network status")
