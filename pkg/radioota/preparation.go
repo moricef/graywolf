@@ -16,6 +16,7 @@ type CommandSigner func(recipient, signedTarget, controller, command string) (st
 type preparationConfig struct {
 	Signer                    CommandSigner
 	Recipient, RelayRecipient string
+	SharedRelayRF             string
 }
 
 func controlReply(raw []byte, peer, controller string) (string, bool) {
@@ -68,6 +69,9 @@ func (e *nativeEngine) pathTo(n int) []string {
 }
 
 func (e *nativeEngine) control(recipient, signedTarget, command string, path []string) (string, error) {
+	if e.preparation.SharedRelayRF != "" && recipient == e.preparation.SharedRelayRF {
+		signedTarget = e.target
+	}
 	if e.preparation.Signer == nil {
 		return "", errors.New("authenticated route preparation is unavailable")
 	}
@@ -149,9 +153,17 @@ func (e *nativeEngine) control(recipient, signedTarget, command string, path []s
 						continue
 					}
 				}
+				// A late relayed copy of an earlier answer (for example the route
+				// readback) must not be taken for the answer to the profile command.
+				if strings.HasPrefix(command, "OTA=PROFILE,") && !strings.HasPrefix(answer, "OTA PROFILE ") && answer != "OTA UNSUPPORTED PROFILE" {
+					continue
+				}
 			}
 			e.emit("preparation_reply", map[string]any{"recipient": recipient, "command": command, "text": answer, "authenticated": false})
 			if answer == "AUTH FAILED" || strings.HasPrefix(answer, "OTA BUSY") || strings.Contains(answer, "ERROR") || strings.Contains(answer, "NO KEY") || strings.Contains(answer, "BAD ") {
+				if answer == "AUTH FAILED" {
+					return "", fmt.Errorf("%s refused %s: AUTH FAILED; the control key of %s must use, as signed identity, the Station-tab Callsign-SSID currently set on that station (%s here)", recipient, command, recipient, signedTarget)
+				}
 				return "", fmt.Errorf("%s refused %s: %s", recipient, command, answer)
 			}
 			return answer, nil
@@ -282,8 +294,11 @@ func (e *nativeEngine) checkFastProfile(recipient, signed string, path []string)
 	if err != nil {
 		return err
 	}
+	if answer == "OTA UNSUPPORTED PROFILE" {
+		return fmt.Errorf("%s refused the SF%d transfer profile: %s; SF5/SF6 require SX126x radios on the entire route", recipient, p.SF, answer)
+	}
 	if answer != "OTA PROFILE READY (RAM)" {
-		return fmt.Errorf("%s did not accept the SF%d transfer profile: %s; SF5/SF6 require SX126x radios on the entire route", recipient, p.SF, answer)
+		return fmt.Errorf("%s did not accept the SF%d transfer profile: %s", recipient, p.SF, answer)
 	}
 	e.emit("transfer_profile_observed", map[string]any{"recipient": recipient, "sf": p.SF, "authenticated": false})
 	return nil

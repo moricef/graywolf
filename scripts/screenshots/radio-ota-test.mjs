@@ -31,7 +31,7 @@ try {
  await page.getByLabel('Controller USB port on the Graywolf host').fill('COM4');
  await page.getByLabel('Frequency (MHz)',{exact:true}).first().fill('433.775');
  await page.getByLabel('Coding rate',{exact:true}).first().selectOption('5');
- await page.getByLabel('Relay Callsign-SSID (empty for direct)',{exact:true}).fill('DEMO-10');
+ await page.getByLabel('Relay, as named on the air (empty for direct)',{exact:true}).fill('DEMO-10');
  await page.getByRole('button',{name:'Generate route key (initial setup)',exact:true}).click();
  const routeKey=page.locator('#ota-route-key');
  let generatedKey=await routeKey.inputValue();assert.match(generatedKey,/^[A-Za-z0-9_-]{43}$/);

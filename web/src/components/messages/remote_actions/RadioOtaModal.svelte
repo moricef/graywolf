@@ -3,7 +3,7 @@
   import { untrack, tick } from 'svelte';
   import { rememberOtaDraft, otaDraft, discardOtaDraft, frequencyHz } from '../../../lib/remote_actions/radioOtaDrafts.js';
   import { Button, Input, Modal, Icon } from '@chrissnell/chonky-ui';
-  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayChain, parseRelayChain } from '../../../lib/remote_actions/radioOta.js';
+  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain } from '../../../lib/remote_actions/radioOta.js';
   let { open = $bindable(false), target, credential } = $props();
   // A prop getter can depend on the whole parent conversation object. Buffer
   // primitive identity/open values so replacing that object for an incoming
@@ -46,7 +46,7 @@
       ready = data.engine_ready; engineError = data.engine_error;
       if (first) {
         showRouteKey = false; routeKeyNotice = '';
-        cfg = { ...data.settings, target_board: data.settings.target_board || '', relay_recipient:data.settings.relay_recipient || '', chain_text: formatRelayChain(data.settings.chain), route_secret: '', normal: data.settings.normal.frequency_hz ? data.settings.normal : emptyProfile(),
+        cfg = { ...data.settings, target_board: data.settings.target_board || '', relay_recipient:data.settings.relay_recipient || '', relay_name: relayName(data.settings), chain_text: formatRelayNames(data.settings.chain), route_secret: '', normal: data.settings.normal.frequency_hz ? data.settings.normal : emptyProfile(),
           transfer: data.settings.transfer.frequency_hz ? data.settings.transfer : emptyProfile() };
         frequencies = {normal: cfg.normal.frequency_hz ? String(cfg.normal.frequency_hz / 1000000) : '', transfer: cfg.transfer.frequency_hz ? String(cfg.transfer.frequency_hz / 1000000) : '',target_normal:cfg.target_normal?.frequency_hz ? String(cfg.target_normal.frequency_hz / 1000000):''};
         editing = !cfg.bridge; loaded = true;
@@ -69,7 +69,7 @@
       busy = false; pendingAction = ''; ready = false; engineError = '';
       options = {expected_version:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false};
       const draft = otaDraft(destination);
-      if (draft) { cfg = { ...draft.settings, relay_recipient: draft.settings.relay_recipient || '' }; frequencies = draft.frequencies; editing = true; loaded = true; }
+      if (draft) { cfg = { ...draft.settings, relay_recipient: draft.settings.relay_recipient || '', relay_name: draft.settings.relay_name ?? relayName(draft.settings) }; frequencies = draft.frequencies; editing = true; loaded = true; }
       refresh(destination, !draft, requestGeneration);
     });
     otaRequest('/kiss/available-serial-ports', {signal:requests.signal}).then(p => { if (isCurrent(destination, requestGeneration)) ports = p; }).catch(() => {});
@@ -84,7 +84,7 @@
     };
   });
   function generateRouteKey() {
-    if (busy || running || !cfg?.via) return;
+    if (busy || running || !cfg?.relay_name) return;
     if ((cfg.has_route_secret || cfg.route_secret) && !window.confirm('Generate a different route key for initial provisioning? For a firmware update of an existing route, keep its existing key. Saving a new key here does not send it to any device. The relay and target must be provisioned with that same key before this route can be used.')) return;
     err = ''; routeKeyNotice = '';
     try {
@@ -120,10 +120,11 @@
       const body = { ...cfg, normal: {...cfg.normal, frequency_hz: frequencyHz(frequencies.normal)},
         transfer: {...cfg.transfer, frequency_hz: frequencyHz(frequencies.transfer)} };
       body.target_normal=cfg.target_normal?{...cfg.target_normal,frequency_hz:frequencyHz(frequencies.target_normal)}:null;
-      body.chain = cfg.via ? parseRelayChain(cfg.chain_text) : []; delete body.chain_text;
+      body.via = (cfg.relay_name || '').trim().toUpperCase(); body.relay_recipient = '';
+      body.chain = body.via ? parseRelayChain(cfg.chain_text) : []; delete body.chain_text; delete body.relay_name;
       const saved = await otaRequest(`${base}/settings`, {method: 'PUT', body, signal:sessionController?.signal});
       if (!isCurrent(destination, requestGeneration)) return;
-      cfg = { ...saved, relay_recipient: saved.relay_recipient || '', chain_text: formatRelayChain(saved.chain), route_secret: '' };
+      cfg = { ...saved, relay_recipient: saved.relay_recipient || '', relay_name: relayName(saved), chain_text: formatRelayNames(saved.chain), route_secret: '' };
       discardOtaDraft(target); editing = false; showRouteKey = false; routeKeyNotice = '';
     }
     catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
@@ -201,7 +202,7 @@
       {#if loaded && !ready}<p role="alert" class="error">{engineError}</p>{/if}
       {#if cfg}
         <div class="settings-heading">
-          <span>Radio bridge: {cfg.bridge || 'not configured'} · {cfg.via ? `via ${[cfg.via, ...parseRelayChain(cfg.chain_text).map(h => h.callsign)].join(' → ')}` : 'direct'}</span>
+          <span>Radio bridge: {cfg.bridge || 'not configured'} · {cfg.via ? `via ${[relayName(cfg), ...parseRelayChain(cfg.chain_text).map(h => h.recipient || h.callsign)].join(' → ')}` : 'direct'}</span>
 
         </div>
         {#if editing}
@@ -218,15 +219,13 @@
             <label for="ota-bridge">Controller USB port on the Graywolf host</label>
             <input id="ota-bridge" list="ota-ports" bind:value={cfg.bridge} placeholder="COM4 or /dev/serial/by-id/…" />
             <datalist id="ota-ports">{#each bridgePorts as port}<option value={port.path}>{port.description || port.path}</option>{/each}</datalist>
-            <label for="ota-via">Relay Callsign-SSID (empty for direct)</label>
-            <Input id="ota-via" bind:value={cfg.via} maxlength={8} />
-            {#if cfg.via}
-              <label for="ota-relay-recipient">Relay RF recipient (blank = relay Callsign-SSID)</label>
-              <Input id="ota-relay-recipient" bind:value={cfg.relay_recipient} maxlength={9} />
+            <label for="ota-via">Relay, as named on the air (empty for direct)</label>
+            <Input id="ota-via" bind:value={cfg.relay_name} maxlength={9} placeholder="FLGSTF or N0CALL-10" />
+            {#if cfg.relay_name}
+              {#if cfg.via && cfg.relay_recipient && cfg.relay_recipient === cfg.relay_name.trim().toUpperCase()}<p>Signed identity, from its control key: {cfg.via}</p>{/if}
               <label for="ota-relay-chain">Further relays towards the target (optional)</label>
-              <Input id="ota-relay-chain" bind:value={cfg.chain_text} placeholder="N0CALL-11, N0CALL-12:TACTIC" />
-              <p>Nearest first, after the relay above. Write CALL-SSID, or CALL-SSID:NAME when the relay transmits under a tactical name. Each relay needs firmware 4.0.2RXT-OTA2.2 or later, the shared route key, digipeating enabled and an authenticated-control key in Graywolf. A relay chain uses one common service profile.</p>
-              <p>Use the relay’s on-air tactical name here if it differs. Its authenticated-control key must already exist in Graywolf with the relay Callsign-SSID as signed identity.</p>
+              <Input id="ota-relay-chain" bind:value={cfg.chain_text} placeholder="RELAY2, RELAY3" />
+              <p>Nearest first, after the relay above, each as named on the air. Graywolf takes each relay's signed identity from its control key, so the Station-tab Callsign-SSID is not entered here. Each relay needs firmware 4.0.2RXT-OTA2.2 or later, the shared route key, digipeating enabled and an authenticated-control key in Graywolf. A relay chain uses one common service profile.</p>
               <label for="ota-route-key">Shared route key {cfg.has_route_secret ? '(saved; leave blank to keep)' : ''}</label>
               <input id="ota-route-key" type={showRouteKey ? 'text' : 'password'} bind:value={cfg.route_secret} autocomplete="new-password" spellcheck="false" />
               {#if keyLengthText(cfg.route_secret)}<p class:bad-key={keyLengthWrong(cfg.route_secret)}>{keyLengthText(cfg.route_secret)}</p>{/if}

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -136,7 +137,7 @@ func TestRadioOTARejectsSharedPortInvalidImageAndMissingKey(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 }
-func TestRadioOTASharedSignedIdentityExplainsFirmwareLimit(t *testing.T) {
+func TestRadioOTASharedSignedIdentityRejectsSameCommandKey(t *testing.T) {
 	srv, mux := newRemoteCommandTestServer(t, nil)
 	created := createTestCommandCredential(t, mux)
 	srv.otaInit.Do(func() { srv.radioOTA = radioota.New(t.TempDir(), nil) })
@@ -152,11 +153,106 @@ func TestRadioOTASharedSignedIdentityExplainsFirmwareLimit(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/radio-ota/"+created.TargetCall+"/preflight?expected_version=new", bytes.NewReader(otaTestImage()))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "distinct Station-tab Callsign-SSIDs") {
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "distinct command keys") {
 		t.Fatal(rec.Code, rec.Body.String())
 	}
 	if srv.ota().Active() {
 		t.Fatal("invalid route started a radio job")
+	}
+}
+
+func TestRadioOTATacticalRelayWithSharedIdentity(t *testing.T) {
+	srv, mux := newRemoteCommandTestServer(t, nil)
+	for rf, secret := range map[string]string{"TLGRPH": testRemoteCommandSecret, "FLGSTF": strings.Repeat("A", 43)} {
+		rec := requestJSON(t, mux, "POST", "/api/remote-actions/command-credentials", map[string]any{"name": rf, "target_call": rf, "signed_target": "N7UV", "secret_b64url": secret})
+		if rec.Code != 201 {
+			t.Fatal(rec.Body.String())
+		}
+	}
+	started := make(chan string, 1)
+	srv.otaInit.Do(func() {
+		srv.radioOTA = radioota.New(t.TempDir(), func(args []string, out io.Writer) error {
+			started <- strings.Join(args, " ")
+			return nil
+		})
+	})
+	cfg := otaTestConfig()
+	cfg.Via, cfg.RouteSecret = "FLGSTF", testRemoteCommandSecret
+	if err := srv.ota().Save("TLGRPH", cfg); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/radio-ota/TLGRPH/preflight?expected_version=new", bytes.NewReader(otaTestImage()))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 202 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	args := <-started
+	for _, field := range []string{"--target N7UV", "--via FLGSTF", "--recipient TLGRPH", "--relay-recipient FLGSTF"} {
+		if !strings.Contains(args, field) {
+			t.Fatal(field, args)
+		}
+	}
+	for deadline := time.Now().Add(time.Second); srv.ota().Active(); {
+		if time.Now().After(deadline) {
+			t.Fatal("job did not terminate")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// Field case (N7UV): the route still names the relay N7UV-18 while the relay's
+// control key, the identity its signed commands use, says N7UV-17. Graywolf
+// takes the key's identity instead of refusing the route.
+func TestRadioOTARelayIdentityComesFromItsControlKey(t *testing.T) {
+	srv, mux := newRemoteCommandTestServer(t, nil)
+	for rf, call := range map[string]string{"OATMAN": "N7UV", "TLGRPH": "N7UV-17"} {
+		secret := testRemoteCommandSecret
+		if rf == "TLGRPH" {
+			secret = strings.Repeat("A", 43)
+		}
+		rec := requestJSON(t, mux, "POST", "/api/remote-actions/command-credentials", map[string]any{"name": rf, "target_call": rf, "signed_target": call, "secret_b64url": secret})
+		if rec.Code != 201 {
+			t.Fatal(rec.Body.String())
+		}
+	}
+	started := make(chan string, 1)
+	srv.otaInit.Do(func() {
+		srv.radioOTA = radioota.New(t.TempDir(), func(args []string, out io.Writer) error {
+			started <- strings.Join(args, " ")
+			return nil
+		})
+	})
+	cfg := otaTestConfig()
+	cfg.Via, cfg.RelayRecipient, cfg.RouteSecret = "N7UV-18", "TLGRPH", testRemoteCommandSecret
+	if err := srv.ota().Save("OATMAN", cfg); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/radio-ota/OATMAN/preflight?expected_version=new", bytes.NewReader(otaTestImage()))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 202 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	args := <-started
+	for _, field := range []string{"--via N7UV-17", "--relay-recipient TLGRPH"} {
+		if !strings.Contains(args, field) {
+			t.Fatal(field, args)
+		}
+	}
+	if saved, err := srv.ota().Settings("OATMAN"); err != nil || saved.Via != "N7UV-17" || !saved.HasRouteSecret {
+		t.Fatalf("relay identity or route key not kept: %+v %v", saved, err)
+	}
+	// Settings already resolved must stay identical, otherwise starting after a
+	// successful preparation would resave them and mark the preparation stale.
+	if saved, _ := srv.ota().Settings("OATMAN"); !reflect.DeepEqual(srv.resolveRelayIdentities(req, saved), saved) {
+		t.Fatalf("resolved settings change again: %+v", srv.resolveRelayIdentities(req, saved))
+	}
+	for deadline := time.Now().Add(time.Second); srv.ota().Active(); {
+		if time.Now().After(deadline) {
+			t.Fatal("job did not terminate")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

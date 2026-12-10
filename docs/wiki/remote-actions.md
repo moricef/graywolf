@@ -319,8 +319,13 @@ to be performed. Operator paths and sharing precautions are in the OTA guides.
 `preparation.go` sends signed `!RC1` APRS frames through `TXRAW` on the reserved
 controller USB bridge. It uses `CommandCredentialStore.ReserveEnvelope` through
 a server-provided signer, with the RF recipient and signed identity checked
-separately. `relay_recipient` optionally names the relay tactical identity;
-`via` remains its signed Callsign-SSID for the binary route. The relay needs
+separately. The operator enters each relay by its on-air name; when the
+settings are saved, and again before a route check or update, Graywolf looks
+up that name's command credential and stores its signed identity in `via`
+(chain: `callsign`) and the typed name in `relay_recipient` (chain:
+`recipient`) when they differ. `via` remains the signed Callsign-SSID used by
+the binary route. A name without a credential is kept as typed and route
+preparation reports the missing key. The relay needs
 its own existing authenticated-control credential in Graywolf. Route members'
 commands and credential mutations are blocked during checks and updates.
 
@@ -497,3 +502,11 @@ grow with each relay. Every relay needs firmware `4.0.2RXT-OTA2.2` or later,
 the shared route key, digipeating enabled and an authenticated-control key in
 Graywolf. A chain uses one common service profile: the rendezvous between
 different service profiles is limited to a single relay.
+# Shared station identity on a single relay
+
+On one common service profile, a relay and target may sign as the same
+station when their command keys and RF recipients are distinct. Enter the
+relay tactical name as Via (for example FLGSTF); keep N7UV as both signed
+identities. The relay needs firmware supporting tactical hop addresses.
+The target still receives binary frames addressed to its signed identity.
+The shared route key does not replace either station's command key.

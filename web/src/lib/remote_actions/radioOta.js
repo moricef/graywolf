@@ -101,6 +101,14 @@ export function otaPreflightPath(base,options){
 
 // Further relays after the first one, nearest first: "CALL[:RFNAME], ...".
 // RFNAME is the on-air (tactical) name when it differs from the Callsign-SSID.
+// The operator names relays as heard on the air; Graywolf resolves each signed
+// identity from that relay's control key when the settings are saved.
+export function relayName(settings) {
+  return settings?.relay_recipient || settings?.via || '';
+}
+export function formatRelayNames(chain) {
+  return (chain || []).map(h => h.recipient || h.callsign).join(', ');
+}
 export function formatRelayChain(chain) {
   return (chain || []).map(h => h.recipient && h.recipient !== h.callsign ? `${h.callsign}:${h.recipient}` : h.callsign).join(', ');
 }

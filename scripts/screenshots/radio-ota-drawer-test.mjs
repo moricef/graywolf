@@ -50,7 +50,7 @@ try{
   await page.waitForTimeout(100);
   assert.deepEqual(errors,[],'Reopening after a real-shaped save response must not crash Svelte');
   await page.locator('#ota-route-key').waitFor();
-  assert.equal(await page.locator('#ota-relay-recipient').inputValue(),'');
+  assert.equal(await page.locator('#ota-via').inputValue(),'FLGSTF');
   assert.equal(await page.locator('#ota-route-key').inputValue(),'');
   await page.getByText(/Saved key fingerprint: 66687a/).waitFor();
   await page.getByRole('button',{name:'Save OTA settings',exact:true}).click();
@@ -58,12 +58,12 @@ try{
   await page.getByRole('button',{name:'View / edit radio settings',exact:true}).click();
   await page.locator('#ota-route-key').waitFor();
   // Closing an unsaved editor and reopening must also retain a valid draft.
-  await page.locator('#ota-relay-recipient').fill('FLGSTF');
+  await page.locator('#ota-via').fill('ONIONM');
   await page.getByRole('button',{name:'Close firmware update',exact:true}).click();
   await page.getByRole('heading',{name:'Firmware update over LoRa · TLGRPH',exact:true}).waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Update firmware over LoRa',exact:true}).click();
   await page.locator('#ota-route-key').waitFor();
-  assert.equal(await page.locator('#ota-relay-recipient').inputValue(),'FLGSTF');
+  assert.equal(await page.locator('#ota-via').inputValue(),'ONIONM');
   await mkdir('scratch/ota-drawer',{recursive:true});
   for(const [name,width,height]of[['desktop',1150,950],['mobile',390,844]]){
     await page.setViewportSize({width,height});

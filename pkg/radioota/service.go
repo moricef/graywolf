@@ -175,6 +175,7 @@ func ValidateImage(b []byte, model string) error {
 
 // Options apply only to this attempt. Destructive replacement is never inferred.
 type Options struct {
+	SharedRelayRF          string `json:"-"`
 	PrepareRoute           bool   `json:"prepare_route"`
 	PreflightOnly          bool   `json:"preflight_only"`
 	ExpectedVersion        string `json:"expected_version"`
@@ -433,11 +434,17 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 		return nil, e
 	}
 	board, _ := TargetBoard(cfg.TargetBoard)
+	if opts.SharedRelayRF != "" {
+		if !address.MatchString(opts.SharedRelayRF) || opts.SharedRelayRF == signedTarget || opts.SharedRelayRF == source || opts.SharedRelayRF == target {
+			return nil, errors.New("shared-identity relay needs a distinct tactical routing address of at most 8 characters")
+		}
+		cfg.Via, cfg.RelayRecipient = opts.SharedRelayRF, opts.SharedRelayRF
+	}
 	runner := s.runner
 	if runner == nil {
 		signer := s.signer
 		runner = func(args []string, out io.Writer) error {
-			return runNative(args, out, openOTAPort, wallClock{}, preparationConfig{Signer: signer})
+			return runNative(args, out, openOTAPort, wallClock{}, preparationConfig{Signer: signer, SharedRelayRF: opts.SharedRelayRF})
 		}
 	}
 	idBytes := make([]byte, 16)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -192,6 +193,55 @@ func (s *Server) getRadioOTA(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} radioota.Settings
 // @Security CookieAuth
 // @Router /radio-ota/{target}/settings [put]
+// resolveRelayIdentities lets the operator name each relay by the RF name it
+// is heard under. The relay's control key already records its signed
+// identity (its Station-tab Callsign-SSID): use it for the route and keep the
+// typed name as the RF recipient when the two differ. A name without a
+// control key is left unchanged; route preparation then reports the missing key.
+func (s *Server) resolveRelayIdentities(r *http.Request, cfg radioota.Settings) radioota.Settings {
+	if cfg.Via == "" || s.remoteActions == nil {
+		return cfg
+	}
+	lookup := func(name string) (string, bool) {
+		row, err := s.remoteActions.Commands().GetByTarget(r.Context(), strings.ToUpper(strings.TrimSpace(name)))
+		if err != nil || row.SignedTarget == "" {
+			return "", false
+		}
+		return row.SignedTarget, true
+	}
+	name := cfg.RelayRecipient
+	if name == "" {
+		name = cfg.Via
+	}
+	if signed, ok := lookup(name); ok {
+		cfg.Via, cfg.RelayRecipient = signed, strings.ToUpper(strings.TrimSpace(name))
+		if cfg.RelayRecipient == signed {
+			cfg.RelayRecipient = ""
+		}
+	}
+	if len(cfg.Chain) == 0 {
+		// Keep an absent chain absent: a nil/empty difference would look like
+		// a settings change and mark a ready preparation stale.
+		return cfg
+	}
+	chain := make([]radioota.Hop, len(cfg.Chain))
+	copy(chain, cfg.Chain)
+	for i, hop := range chain {
+		hopName := hop.Recipient
+		if hopName == "" {
+			hopName = hop.Callsign
+		}
+		if signed, ok := lookup(hopName); ok {
+			chain[i].Callsign, chain[i].Recipient = signed, strings.ToUpper(strings.TrimSpace(hopName))
+			if chain[i].Recipient == signed {
+				chain[i].Recipient = ""
+			}
+		}
+	}
+	cfg.Chain = chain
+	return cfg
+}
+
 func (s *Server) saveRadioOTA(w http.ResponseWriter, r *http.Request) {
 	target, ok := s.otaTarget(w, r)
 	if !ok {
@@ -208,6 +258,7 @@ func (s *Server) saveRadioOTA(w http.ResponseWriter, r *http.Request) {
 		conflict(w, err.Error())
 		return
 	}
+	cfg = s.resolveRelayIdentities(r, cfg)
 	if err = s.ota().Save(target, cfg); err != nil {
 		if errors.Is(err, radioota.ErrBusy) {
 			conflict(w, err.Error())
@@ -295,6 +346,18 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 		s.internalError(w, r, "read OTA settings", err)
 		return
 	}
+	// Settings saved before relay names were resolved, or a relay whose control
+	// key changed since: route with the identities the keys record now.
+	if resolved := s.resolveRelayIdentities(r, cfg); !reflect.DeepEqual(resolved, cfg) {
+		if err = s.ota().Save(target, resolved); err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+		if cfg, err = s.ota().Settings(target); err != nil {
+			s.internalError(w, r, "read OTA settings", err)
+			return
+		}
+	}
 	if err = s.otaBridgeConflict(r, cfg.Bridge); err != nil {
 		conflict(w, err.Error())
 		return
@@ -310,11 +373,22 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 			return
 		}
 		if relayCredential.SignedTarget == credential.SignedTarget {
-			badRequest(w, "relay and target share the signed identity "+relayCredential.SignedTarget+"; the current firmware requires distinct Station-tab Callsign-SSIDs for relay and target, even with different tactical RF names; use a direct transfer or configure distinct station identities and update their control credentials")
-			return
-		}
-		if relayCredential.SignedTarget != cfg.Via {
-			badRequest(w, "relay identity must match its Station-tab Callsign-SSID: the installed relay credential uses "+relayCredential.SignedTarget+"; put its tactical name in Relay RF recipient, not Relay Callsign-SSID")
+			if rf == target || rf == source || rf == credential.SignedTarget || (cfg.Via != rf && cfg.Via != credential.SignedTarget) {
+				badRequest(w, "select a distinct tactical RF recipient for the shared-identity relay")
+				return
+			}
+			if len(cfg.Chain) != 0 || (cfg.TargetNormal != nil && *cfg.TargetNormal != cfg.Normal) {
+				badRequest(w, "a shared station identity requires one relay on the common service profile")
+				return
+			}
+			if relayCredential.SecretBase64URL == credential.SecretBase64URL {
+				badRequest(w, "use distinct command keys for stations sharing a signed identity; the route key remains common")
+				return
+			}
+			opts.SharedRelayRF = rf
+		} else if relayCredential.SignedTarget != cfg.Via {
+			// Unreachable once identities are resolved above; kept as a guard.
+			badRequest(w, "relay "+rf+": its control key uses "+relayCredential.SignedTarget+", the route uses "+cfg.Via)
 			return
 		}
 		if rf == target || cfg.Via == source {

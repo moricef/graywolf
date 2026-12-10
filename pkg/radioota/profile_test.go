@@ -114,6 +114,18 @@ func TestSF5UnsupportedRemoteRefusedBeforeBlocks(t *testing.T) {
 	}
 }
 
+func TestSF5LateRouteCopyIsNotTakenForProfileAnswer(t *testing.T) {
+	p := preparedFake(0x51524c50, "F4MLV-10")
+	p.fault = "late-route-copy"
+	var log bytes.Buffer
+	if err := runNative(sf5Args(t, p), &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign}); err != nil {
+		t.Fatal(err, log.String())
+	}
+	if len(p.dataOffsets) == 0 {
+		t.Fatal("transfer did not start after the profile was accepted")
+	}
+}
+
 func TestSF5EveryRelayCheckedAndPreflightPreservesCandidate(t *testing.T) {
 	for _, unsupported := range []string{"", "RELAYY", "GENATX"} {
 		p := preparedFake(0x51524c50, "F4MLV-10")

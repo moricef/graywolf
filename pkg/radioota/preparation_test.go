@@ -29,6 +29,7 @@ type preparedPort struct {
 	roleWrites           int
 	armed                bool
 	chainRF              map[string]string // further relays: RF name -> signed identity
+	relayCommandKey      []byte
 	paths                map[string]string // RF recipient -> APRS path of its last command
 	lastActivity         time.Time
 }
@@ -58,7 +59,11 @@ func (p *preparedPort) sign(rf, signed, controller, cmd string) (string, uint64,
 		return "", 0, errors.New("wrong signing identities")
 	}
 	p.counters[rf]++
-	envelope, err := remoteactions.BuildRemoteCommandEnvelope(base64.RawURLEncoding.EncodeToString(p.key), controller, signed, p.counters[rf], cmd)
+	key := p.key
+	if rf == p.rfRelay && p.relayCommandKey != nil {
+		key = p.relayCommandKey
+	}
+	envelope, err := remoteactions.BuildRemoteCommandEnvelope(base64.RawURLEncoding.EncodeToString(key), controller, signed, p.counters[rf], cmd)
 	return envelope, p.counters[rf], err
 }
 func (p *preparedPort) Write(b []byte) (int, error) {
@@ -118,7 +123,11 @@ func (p *preparedPort) Write(b []byte) (int, error) {
 	if p.paths != nil {
 		p.paths[rf] = packet[:colon]
 	}
-	expected, err := remoteactions.BuildRemoteCommandEnvelope(base64.RawURLEncoding.EncodeToString(p.key), p.source, signed, counter, command)
+	key := p.key
+	if rf == p.rfRelay && p.relayCommandKey != nil {
+		key = p.relayCommandKey
+	}
+	expected, err := remoteactions.BuildRemoteCommandEnvelope(base64.RawURLEncoding.EncodeToString(key), p.source, signed, counter, command)
 	if err != nil || expected != envelope {
 		return 0, errors.New("bad APRS signature")
 	}
@@ -177,6 +186,12 @@ func (p *preparedPort) Write(b []byte) (int, error) {
 	// Stale/wrong source and APRS ACK must not satisfy a command.
 	bad := fmt.Sprintf("OTHER>APRS::%-9s:OTA NORMAL ARMED=0 PROFILE=0", p.source)
 	fmt.Fprintf(&p.rx, "RX %x\n", append([]byte{0x3c, 0xff, 1}, bad...))
+	// Field case (N7UV, OATMAN via FLGSTF): the relayed copy of the target's
+	// previous route answer arrives after the profile command was sent.
+	if p.fault == "late-route-copy" && strings.HasPrefix(command, "OTA=PROFILE,") && p.roles[rf] != "" {
+		late := fmt.Sprintf("%s>APLRG1,%s*,RFONLY::%-9s:%s", rf, p.rfRelay, p.source, p.roles[rf])
+		fmt.Fprintf(&p.rx, "RX %x\n", append([]byte{0x3c, 0xff, 1}, late...))
+	}
 	reply := fmt.Sprintf("%s>APLRG1::%-9s:%s", rf, p.source, answer)
 	fmt.Fprintf(&p.rx, "RX %x\n", append([]byte{0x3c, 0xff, 1}, reply...))
 	return len(b), nil
@@ -228,6 +243,21 @@ func TestPreparationProbePreservesCandidateAndRequiresHMAC(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+func TestSharedStationIdentityViaTacticalRelay(t *testing.T) {
+	p := preparedFake(0x51524c50, "FLGSTF")
+	p.source, p.target = "N7UV-13", "N7UV"
+	p.rfRelay, p.rfTarget = "FLGSTF", "TLGRPH"
+	p.chainRF = map[string]string{"FLGSTF": "N7UV"}
+	p.relayCommandKey = bytes.Repeat([]byte{0x74}, 32)
+	var out bytes.Buffer
+	if err := runNative(p.args(t, false), &out, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign, SharedRelayRF: "FLGSTF"}); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if p.roles["TLGRPH"] != "OTA ROUTE TARGET VIA FLGSTF FROM N7UV-13 KEY=1" || p.roleWrites != 2 || len(p.dataOffsets) == 0 {
+		t.Fatal("shared-identity transfer did not use tactical relay", p.roles)
+	}
+}
+
 func TestPreparationRejectsAckAndAuthenticationFailure(t *testing.T) {
 	for _, fault := range []string{"ack-only", "reject"} {
 		p := preparedFake(0x54474732, "F4MLV-10")
