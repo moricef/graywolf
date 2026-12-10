@@ -615,6 +615,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			Reply     *BootProof `json:"reply"`
 			Recipient string     `json:"recipient"`
 			Message   string     `json:"message"`
+			Error     string     `json:"error"`
 		}
 		if json.Unmarshal(line, &event) != nil {
 			continue
@@ -663,6 +664,12 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 				}
 			}
 
+		case "engine_failed":
+			// Serving errors name the station and the cause; show them as is.
+			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "serving station") ||
+				strings.HasPrefix(first, "target refused the serv") || strings.HasPrefix(first, "neither the target") {
+				j.Error = first + "."
+			}
 		case "page_committed", "serve_progress":
 			j.Written = event.Written
 			j.Phase = "sending"

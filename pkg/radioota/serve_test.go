@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -288,5 +289,22 @@ func TestServedTransferKeepsTheBridgeOnTheTransferProfile(t *testing.T) {
 	}
 	if n := strings.Count(out.String(), "PROFILE 1"); n < 4 {
 		t.Fatal("transfer profile renewals during a 220-second serve", n)
+	}
+}
+
+func TestServedFailureReachesTheJob(t *testing.T) {
+	s := newServePort("other-image")
+	root := t.TempDir()
+	svc := New(root, func(args []string, out io.Writer) error {
+		return runNative(args, out, func(string) (otaPort, error) { return s, nil }, s.clock)
+	})
+	line := `{"event":"engine_failed","error":"serving station F4MLV-10 does not run this image\nradio response timeout"}`
+	j := &Job{State: "running", dir: root}
+	svc.run(j, func(args []string, out io.Writer) error {
+		fmt.Fprintln(out, line)
+		return errors.New("failed")
+	}, nil)
+	if j.State != "failed" || j.Error != "serving station F4MLV-10 does not run this image." {
+		t.Fatalf("%+v", j)
 	}
 }
