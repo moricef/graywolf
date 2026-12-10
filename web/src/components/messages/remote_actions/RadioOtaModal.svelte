@@ -176,6 +176,18 @@
     catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
     finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
   }
+  async function restartServer() {
+    if (busy || !window.confirm(`Restart ${job.serve_from}, the station serving this transfer? ${target} keeps its progress; resume afterwards.`)) return;
+    const destination = target, requestGeneration = generation;
+    busy = true; err = '';
+    pendingAction = 'Requesting serving station restart…';
+    try {
+      const result = await otaRequest(`${base}/restart-server`, {method: 'POST', signal:sessionController?.signal});
+      if (isCurrent(destination, requestGeneration)) { job = result; appliedRefresh = ++refreshSequence; }
+    }
+    catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
+    finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
+  }
   async function pause() {
     if (busy) return;
     const destination = target, requestGeneration = generation;
@@ -328,6 +340,7 @@
             <Button variant="secondary" onclick={checkPreparation} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
             <Button onclick={start} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Update firmware</Button>
             {#if running}<Button variant="secondary" onclick={pause} disabled={!job.can_pause || busy}>Pause</Button>{/if}
+            {#if running && job.serve_from}<Button variant="secondary" onclick={restartServer} disabled={busy}>Restart serving station</Button>{/if}
           </div>
           <p>A route check preserves the inactive candidate and sends no firmware blocks. {separateService ? 'The temporary rendezvous requires coordination firmware v1, including in the candidate image. Hardware validation is still pending.' : 'Session release adds at least 65 seconds to the radio exchanges.'} The relay is unavailable for APRS traffic during preparation. Selected route roles remain saved on the devices. Every update rechecks the route.</p>
           <p>Closing this window leaves the transfer running on the Graywolf host. Keep Graywolf and its radio bridge powered on.</p>

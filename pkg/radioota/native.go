@@ -1037,6 +1037,17 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 		if err := e.checkPause(); err != nil {
 			return err
 		}
+		restart := filepath.Join(filepath.Dir(e.pauseFile), "restart-server.request")
+		if _, err := os.Stat(restart); err == nil {
+			_ = os.Remove(restart)
+			e.emit("serve_restart_requested", map[string]any{"server": e.serveFrom})
+			if e.orderServer(server, opRestart) {
+				e.emit("serve_restart_sent", map[string]any{"server": e.serveFrom})
+			} else {
+				e.emit("serve_restart_unconfirmed", map[string]any{"server": e.serveFrom})
+			}
+			lastHeard = e.clock.Now()
+		}
 		if e.clock.Now().Sub(started) > 2*time.Hour {
 			return errors.New("serving exceeded two hours")
 		}
@@ -1106,19 +1117,18 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 	}
 }
 
-// stopServing orders the serving station to stop. It sends almost without a
-// break and listens briefly after every third page the target commits: the
-// order is sent as soon as the target's answer is heard, then repeated on the
-// following answers. The serving station then returns the target to its
-// normal profile. This controller leaves the transfer profile either way.
-func (e *nativeEngine) stopServing(server *nativeEngine) {
-	server.closing = true // a pause request must not block the stop order
-	stopped := false
+// orderServer sends a signed order to the serving station. It sends almost
+// without a break and listens briefly after every third page the target
+// commits: the order is sent as soon as the target's answer is heard, then
+// repeated on the following answers, for at most 60 seconds.
+func (e *nativeEngine) orderServer(server *nativeEngine, op byte) bool {
+	server.closing = true // a pause request must not block the order
+	defer func() { server.closing = false }()
 	deadline := e.clock.Now().Add(60 * time.Second)
-	for !stopped && e.clock.Now().Before(deadline) {
+	for e.clock.Now().Before(deadline) {
 		line, err := e.bridge.line()
 		if err != nil {
-			break
+			return false
 		}
 		if !strings.HasPrefix(line, "RX ") {
 			continue
@@ -1130,15 +1140,19 @@ func (e *nativeEngine) stopServing(server *nativeEngine) {
 		if r, err := decodeReply(e.key, e.serveAddress, e.target, raw); err != nil || r.Nonce != e.nonce {
 			continue
 		}
-		_, err = server.request(opServeStop, 0, nil, 0, 1)
-		stopped = err == nil
+		if _, err = server.request(op, 0, nil, 0, 1); err == nil {
+			return true
+		}
 	}
-	if !stopped {
-		// Target silent: the serving station may already be waiting for it.
-		_, err := server.request(opServeStop, 0, nil, 0, 3)
-		stopped = err == nil
-	}
-	if stopped {
+	// Target silent: the serving station may already be waiting for it.
+	_, err := server.request(op, 0, nil, 0, 3)
+	return err == nil
+}
+
+// stopServing stops the serving station, which then returns the target to its
+// normal profile. This controller leaves the transfer profile either way.
+func (e *nativeEngine) stopServing(server *nativeEngine) {
+	if e.orderServer(server, opServeStop) {
 		e.emit("serve_stopped", map[string]any{"server": e.serveFrom})
 	} else {
 		e.emit("serve_stop_unconfirmed", map[string]any{"server": e.serveFrom})

@@ -37,6 +37,8 @@ type servePort struct {
 	started   time.Time
 	fast      bool // bridge profile, as set by PROFILE 0/1
 	pauseAt   uint32
+	restartAt uint32
+	restarted bool
 	stopped   bool
 	listening bool // the serving station is in its listening window
 	pages     int
@@ -46,6 +48,10 @@ func (s *servePort) Read(b []byte) (int, error) {
 	if s.serving && s.pauseAt != 0 && s.servedPos >= s.pauseAt {
 		os.WriteFile(s.pauseFile, []byte("pause"), 0600)
 		s.pauseAt = 0
+	}
+	if s.serving && s.restartAt != 0 && s.servedPos >= s.restartAt {
+		os.WriteFile(filepath.Join(filepath.Dir(s.pauseFile), "restart-server.request"), []byte("restart"), 0600)
+		s.restartAt = 0
 	}
 	if s.serving && s.rx.Len() == 0 {
 		total := uint32(len(s.running))
@@ -163,6 +169,12 @@ func (s *servePort) Write(b []byte) (int, error) {
 		if s.fail == "" {
 			s.serving, s.servedPos = true, binary.BigEndian.Uint32(body[56:60])
 		}
+	case opRestart:
+		if !s.listening {
+			return len(b), nil
+		}
+		s.serving, s.restarted = false, true
+		s.reply(op, 0, offset, nil)
 	case opServeStop:
 		if !s.listening {
 			return len(b), nil // transmitting: the order is not heard
@@ -170,7 +182,7 @@ func (s *servePort) Write(b []byte) (int, error) {
 		s.serving, s.stopped = false, true
 		s.reply(op, 0, offset, nil)
 	case opServeStatus:
-		if s.fail == "restarted" {
+		if s.fail == "restarted" || s.restarted {
 			body := []byte{0, 0}
 			body = binary.BigEndian.AppendUint32(body, 0)
 			body = binary.BigEndian.AppendUint32(body, 0)
@@ -355,5 +367,26 @@ func TestServedTransferNoticesARestartedServingStation(t *testing.T) {
 	}
 	if elapsed := s.clock.at.Sub(s.started); elapsed > 4*time.Minute {
 		t.Fatal(elapsed)
+	}
+}
+
+func TestServedTransferRestartsTheServingStationOnRequest(t *testing.T) {
+	s := newServePort("")
+	s.image = bytes.Repeat([]byte{0x5a}, 60000)
+	s.image[0] = 0xe9
+	s.running = s.image
+	s.restartAt = 8192
+	var out bytes.Buffer
+	err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock)
+	if err == nil || !strings.Contains(err.Error(), "no longer serving") || !s.restarted {
+		t.Fatal(err, s.restarted)
+	}
+	for _, event := range []string{"serve_restart_requested", "serve_restart_sent"} {
+		if !strings.Contains(out.String(), event) {
+			t.Fatal(event)
+		}
+	}
+	if s.pending || s.fakeOTA.running != 0x10000 {
+		t.Fatal("no activation after a serving station restart")
 	}
 }

@@ -2229,6 +2229,9 @@ definitions:
         type: string
       id:
         type: integer
+      key_fingerprint:
+        description: KeyFingerprint matches the fingerprint the iGate WebUI shows for its key.
+        type: string
       key_id:
         type: string
       last_counter:
@@ -2888,6 +2891,13 @@ definitions:
       version:
         type: string
     type: object
+  radioota.Hop:
+    properties:
+      callsign:
+        type: string
+      recipient:
+        type: string
+    type: object
   radioota.Job:
     properties:
       block_size:
@@ -2896,6 +2906,10 @@ definitions:
         type: integer
       can_pause:
         type: boolean
+      chain:
+        items:
+          $ref: '#/definitions/radioota.Hop'
+        type: array
       controller_service_restored:
         type: boolean
       engine:
@@ -2930,6 +2944,8 @@ definitions:
         type: boolean
       route_proof:
         $ref: '#/definitions/radioota.BootProof'
+      serve_from:
+        type: string
       session_released:
         type: boolean
       sha256:
@@ -2967,6 +2983,11 @@ definitions:
         type: boolean
       require_offline:
         type: boolean
+      serve_from:
+        description: |-
+          ServeFrom names, as heard on the air, a station that runs this exact
+          image and sends it to the target itself; Graywolf only authorises.
+        type: string
     type: object
   radioota.Profile:
     properties:
@@ -2985,11 +3006,19 @@ definitions:
     properties:
       bridge:
         type: string
+      chain:
+        description: Chain lists further relays after Via, nearest first, towards the target.
+        items:
+          $ref: '#/definitions/radioota.Hop'
+        type: array
       has_route_secret:
         type: boolean
       normal:
         $ref: '#/definitions/radioota.Profile'
       relay_recipient:
+        type: string
+      route_key_fingerprint:
+        description: RouteKeyFingerprint matches the fingerprint the iGate WebUI shows for its route key.
         type: string
       route_secret:
         type: string
@@ -8547,6 +8576,29 @@ paths:
       security:
         - CookieAuth: []
       summary: Prepare and verify a LoRa OTA route without transferring firmware
+      tags:
+        - radio-ota
+  /radio-ota/{target}/restart-server:
+    post:
+      operationId: restartRadioOTAServer
+      parameters:
+        - description: Target station
+          in: path
+          name: target
+          required: true
+          type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Job'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Restart the serving station
       tags:
         - radio-ota
   /radio-ota/{target}/settings:

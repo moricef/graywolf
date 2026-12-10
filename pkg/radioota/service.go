@@ -421,6 +421,18 @@ func (s *Service) Pause(target string) error {
 	return nil
 }
 
+// RestartServer asks the engine to restart the station serving this target's
+// running transfer. The target keeps its durable progress.
+func (s *Service) RestartServer(target string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[target]
+	if j == nil || j.State != "running" || j.ServeFrom == "" {
+		return errors.New("no served transfer running for this station")
+	}
+	return write(filepath.Join(j.dir, "restart-server.request"), []byte("restart\n"))
+}
+
 func (s *Service) Start(target, source, signedTarget, secret string, image []byte, opts Options) (*Job, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

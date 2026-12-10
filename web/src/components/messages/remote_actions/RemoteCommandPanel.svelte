@@ -20,6 +20,7 @@
     { command: 'TX=ON', label: 'TX on' },
     { command: 'TX=OFF', label: 'TX off', dangerous: true },
     { command: 'COMMIT', label: 'Save config' },
+    { command: 'RESTART', label: 'Restart', dangerous: true },
   ];
 
   async function send(control) {

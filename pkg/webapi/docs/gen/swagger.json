@@ -7528,6 +7528,43 @@
                 }
             }
         },
+        "/radio-ota/{target}/restart-server": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Restart the serving station",
+                "operationId": "restartRadioOTAServer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Target station",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.Job"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/radio-ota/{target}/settings": {
             "put": {
                 "security": [
@@ -12068,6 +12105,10 @@
                 "id": {
                     "type": "integer"
                 },
+                "key_fingerprint": {
+                    "description": "KeyFingerprint matches the fingerprint the iGate WebUI shows for its key.",
+                    "type": "string"
+                },
                 "key_id": {
                     "type": "string"
                 },
@@ -12933,6 +12974,17 @@
                 }
             }
         },
+        "radioota.Hop": {
+            "type": "object",
+            "properties": {
+                "callsign": {
+                    "type": "string"
+                },
+                "recipient": {
+                    "type": "string"
+                }
+            }
+        },
         "radioota.Job": {
             "type": "object",
             "properties": {
@@ -12944,6 +12996,12 @@
                 },
                 "can_pause": {
                     "type": "boolean"
+                },
+                "chain": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.Hop"
+                    }
                 },
                 "controller_service_restored": {
                     "type": "boolean"
@@ -12995,6 +13053,9 @@
                 },
                 "route_proof": {
                     "$ref": "#/definitions/radioota.BootProof"
+                },
+                "serve_from": {
+                    "type": "string"
                 },
                 "session_released": {
                     "type": "boolean"
@@ -13051,6 +13112,10 @@
                 },
                 "require_offline": {
                     "type": "boolean"
+                },
+                "serve_from": {
+                    "description": "ServeFrom names, as heard on the air, a station that runs this exact\nimage and sends it to the target itself; Graywolf only authorises.",
+                    "type": "string"
                 }
             }
         },
@@ -13080,6 +13145,13 @@
                 "bridge": {
                     "type": "string"
                 },
+                "chain": {
+                    "description": "Chain lists further relays after Via, nearest first, towards the target.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.Hop"
+                    }
+                },
                 "has_route_secret": {
                     "type": "boolean"
                 },
@@ -13087,6 +13159,10 @@
                     "$ref": "#/definitions/radioota.Profile"
                 },
                 "relay_recipient": {
+                    "type": "string"
+                },
+                "route_key_fingerprint": {
+                    "description": "RouteKeyFingerprint matches the fingerprint the iGate WebUI shows for its route key.",
                     "type": "string"
                 },
                 "route_secret": {

@@ -1790,6 +1790,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/radio-ota/{target}/restart-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restart the serving station */
+        post: operations["restartRadioOTAServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/radio-ota/{target}/settings": {
         parameters: {
             query?: never;
@@ -3575,6 +3592,8 @@ export interface components {
         "dto.RemoteCommandCredential": {
             created_at?: string;
             id?: number;
+            /** @description KeyFingerprint matches the fingerprint the iGate WebUI shows for its key. */
+            key_fingerprint?: string;
             key_id?: string;
             last_counter?: string;
             last_used_at?: string;
@@ -4012,10 +4031,15 @@ export interface components {
             running?: number;
             version?: string;
         };
+        "radioota.Hop": {
+            callsign?: string;
+            recipient?: string;
+        };
         "radioota.Job": {
             block_size?: number;
             board_id?: number;
             can_pause?: boolean;
+            chain?: components["schemas"]["radioota.Hop"][];
             controller_service_restored?: boolean;
             engine?: string;
             error?: string;
@@ -4032,6 +4056,7 @@ export interface components {
             roles_changed?: string[];
             route_authenticated?: boolean;
             route_proof?: components["schemas"]["radioota.BootProof"];
+            serve_from?: string;
             session_released?: boolean;
             sha256?: string;
             signed_target?: string;
@@ -4051,6 +4076,11 @@ export interface components {
             prepare_route?: boolean;
             replace_existing?: boolean;
             require_offline?: boolean;
+            /**
+             * @description ServeFrom names, as heard on the air, a station that runs this exact
+             *     image and sends it to the target itself; Graywolf only authorises.
+             */
+            serve_from?: string;
         };
         "radioota.Profile": {
             bandwidth_hz?: number;
@@ -4061,9 +4091,13 @@ export interface components {
         };
         "radioota.Settings": {
             bridge?: string;
+            /** @description Chain lists further relays after Via, nearest first, towards the target. */
+            chain?: components["schemas"]["radioota.Hop"][];
             has_route_secret?: boolean;
             normal?: components["schemas"]["radioota.Profile"];
             relay_recipient?: string;
+            /** @description RouteKeyFingerprint matches the fingerprint the iGate WebUI shows for its route key. */
+            route_key_fingerprint?: string;
             route_secret?: string;
             target_board?: string;
             target_normal?: components["schemas"]["radioota.Profile"];
@@ -11101,6 +11135,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["radioota.Job"];
+                };
+            };
+        };
+    };
+    restartRadioOTAServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Target station */
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["radioota.Job"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["webtypes.ErrorResponse"];
                 };
             };
         };
