@@ -170,6 +170,14 @@ func (s *servePort) Write(b []byte) (int, error) {
 		s.serving, s.stopped = false, true
 		s.reply(op, 0, offset, nil)
 	case opServeStatus:
+		if s.fail == "restarted" {
+			body := []byte{0, 0}
+			body = binary.BigEndian.AppendUint32(body, 0)
+			body = binary.BigEndian.AppendUint32(body, 0)
+			body = binary.BigEndian.AppendUint32(body, 0)
+			s.reply(op, 0, offset, body)
+			return len(b), nil
+		}
 		if s.fail == "gave-up" {
 			if s.fast {
 				return len(b), nil // the serving station is back on the normal profile
@@ -335,5 +343,17 @@ func TestServedTransferFindsAServingStationThatGaveUp(t *testing.T) {
 	}
 	if elapsed := s.clock.at.Sub(s.started); elapsed > 4*time.Minute {
 		t.Fatal("a serving station back on the normal profile must be found quickly", elapsed)
+	}
+}
+
+func TestServedTransferNoticesARestartedServingStation(t *testing.T) {
+	s := newServePort("restarted")
+	var out bytes.Buffer
+	err := runNative(serveArgs(t, s), &out, func(string) (otaPort, error) { return s, nil }, s.clock)
+	if err == nil || !strings.Contains(err.Error(), "no longer serving") {
+		t.Fatal(err)
+	}
+	if elapsed := s.clock.at.Sub(s.started); elapsed > 4*time.Minute {
+		t.Fatal(elapsed)
 	}
 }

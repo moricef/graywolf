@@ -1068,6 +1068,9 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 				return fmt.Errorf("serving station stopped with failure %d at %d bytes", status.Serve.Failure, status.Serve.Position)
 			case status.Serve.State == serveDone:
 				return nil
+			case status.Serve.State == 0:
+				// Idle: the serving station restarted and lost the transfer.
+				return errors.New("serving station is no longer serving (restarted?); resume to continue")
 			default:
 				lastHeard = e.clock.Now()
 			}
