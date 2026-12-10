@@ -699,7 +699,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 		case "repair_page":
 			j.Phase = "repairing"
 		}
-		if oldPhase != j.Phase || event.Event == "page_committed" || strings.HasPrefix(event.Event, "preflight_") || strings.HasPrefix(event.Event, "route_") {
+		if oldPhase != j.Phase || event.Event == "page_committed" || event.Event == "serve_progress" || strings.HasPrefix(event.Event, "preflight_") || strings.HasPrefix(event.Event, "route_") {
 			_ = s.persist(j)
 		}
 		s.mu.Unlock()
