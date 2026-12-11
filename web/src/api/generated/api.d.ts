@@ -4070,8 +4070,15 @@ export interface components {
             written?: number;
         };
         "radioota.Options": {
+            /**
+             * @description DepotSlot 1 or 2 stores the image in that slot of the station's image
+             *     depot (8 MB boards) without installing it; 0 installs it as usual.
+             *     ImageBoard is the board the image is built for, when it is not the station's.
+             */
+            depot_slot?: number;
             exercise_confirm_timeout?: boolean;
             expected_version?: string;
+            image_board?: string;
             preflight_only?: boolean;
             prepare_route?: boolean;
             replace_existing?: boolean;

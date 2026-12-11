@@ -33,6 +33,8 @@ const (
 	opServeStatus    byte = 38
 	opServeStop      byte = 39
 	opRestart        byte = 40
+	opDepotSelect    byte = 41
+	opDepotStatus    byte = 42
 )
 
 var otaPrefix = []byte{0x3c, 0xff, 0x7e, 2}

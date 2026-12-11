@@ -66,6 +66,8 @@ type fakeOTA struct {
 	failOpenStep               string
 	rollback                   bool
 	pauseFile                  string
+	depot                      int // selected depot slot + 1, 0 for the application slot
+	depotBoard                 uint32
 }
 
 func newFakeOTA(board uint32) *fakeOTA {
@@ -223,12 +225,21 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			return len(b), nil
 		}
 		switch op {
+		case opDepotSelect:
+			if p.fault == "no-depot" {
+				p.reply(op, 2, offset, nil)
+				return len(b), nil
+			}
+			p.depot = int(payload[0]&0x7f) + 1
 		case 5:
 			p.committed = 0
 			p.mask = 0
 		case 15:
 			p.manifestCount++
-			if len(payload) != 40 || binary.BigEndian.Uint32(payload[36:40]) != p.board || p.fault == "format" {
+			if p.depot != 0 {
+				p.depotBoard = binary.BigEndian.Uint32(payload[36:40])
+			}
+			if len(payload) != 40 || (p.depot == 0 && binary.BigEndian.Uint32(payload[36:40]) != p.board) || p.fault == "format" {
 				p.reply(op, 1, offset, nil)
 				return len(b), nil
 			}

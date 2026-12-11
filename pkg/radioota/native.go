@@ -52,6 +52,9 @@ type nativeEngine struct {
 	// Serving station: sends the image it runs; this engine only authorises.
 	serveFrom, serveAddress string
 	serveKey                []byte
+	// Depot slot (0 or 1) receiving the image without installing it, or -1.
+	depotSlot    int
+	discardDepot bool
 }
 
 func (e *nativeEngine) emit(name string, fields map[string]any) { e.event(name, fields) }
@@ -572,6 +575,21 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 			return err
 		}
 	}
+	if e.depotSlot >= 0 {
+		// The next manifest goes to the depot slot; the image is never installed.
+		selector := byte(e.depotSlot)
+		if e.discardDepot {
+			selector |= 0x80
+		}
+		if _, err = e.request(opDepotSelect, 0, []byte{selector}, e.normalTimeout, 8); err != nil {
+			var refused *protocolError
+			if errors.As(err, &refused) && refused.Status == 2 {
+				return errors.New("this station has no image depot (8 MB boards only, firmware with depot support)")
+			}
+			return err
+		}
+		e.emit("depot_selected", map[string]any{"slot": e.depotSlot + 1})
+	}
 	sha := sha256.Sum256(image)
 	shaText := hex.EncodeToString(sha[:])
 	var verified radioReply
@@ -600,6 +618,10 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		if err = e.returnNormal(); err != nil {
 			return err
 		}
+	}
+	if e.depotSlot >= 0 {
+		e.emit("depot_stored", map[string]any{"slot": e.depotSlot + 1, "sha256": shaText, "bytes": len(image), "board_id": e.boardID})
+		return nil
 	}
 	if err = e.checkPause(); err != nil {
 		return err
@@ -733,6 +755,8 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	var port, source, target, keyFile, routeFile, relayKeyFile, relay, counter, imagePath, logPath, pause, profilesPath, boardText string
 	fs.StringVar(&relayKeyFile, "relay-key-file", "", "")
 	var serveFrom, serveAddress, serveKeyFile string
+	depotSlot := -1
+	fs.IntVar(&depotSlot, "depot-slot", -1, "")
 	fs.StringVar(&serveFrom, "serve-from", "", "")
 	fs.StringVar(&serveAddress, "serve-address", "", "")
 	fs.StringVar(&serveKeyFile, "serve-key-file", "", "")
@@ -888,6 +912,10 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	e.relayKey = relayKey
 	e.chain = chain
 	e.serveFrom, e.serveAddress, e.serveKey = serveFrom, serveAddress, serveKey
+	if depotSlot < -1 || depotSlot > 1 {
+		return errors.New("depot slot must be 1 or 2")
+	}
+	e.depotSlot, e.discardDepot = depotSlot, depotSlot >= 0 && opts.ReplaceExisting
 	defer func() {
 		closeErr := e.close()
 		retErr = errors.Join(retErr, closeErr)

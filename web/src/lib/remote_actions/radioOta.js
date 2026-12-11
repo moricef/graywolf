@@ -45,6 +45,7 @@ export function otaPhase(job) {
   if (!job) return 'Ready';
   if (job.state === 'ready') return 'Route checked; no firmware transferred';
   if (job.state === 'stale') return job.error || 'Settings changed; check preparation again';
+  if (job.state === 'succeeded' && job.phase === 'stored') return `Image checked and kept in depot slot ${job.options?.depot_slot}; not installed`;
   if (job.state === 'succeeded') return job.post_install_verified ? 'Firmware updated, confirmed and installation verified' : 'Firmware confirmed over radio; final readback not recorded by this older job';
   if (job.state === 'interrupted') return job.error || 'Update interrupted by a Graywolf restart';
   if (job.state === 'failed') return job.error || 'Update failed';
@@ -62,6 +63,10 @@ export function otaStartPath(base, options) {
   }
   const server = (options.serve_from || '').trim().toUpperCase();
   if (server) query.set('serve_from', server);
+  if (options.depot_slot) {
+    query.set('depot_slot', String(options.depot_slot));
+    if (options.image_board) query.set('image_board', options.image_board);
+  }
   return `${base}/firmware${query.size ? `?${query}` : ''}`;
 }
 

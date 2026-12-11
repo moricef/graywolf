@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -185,6 +186,11 @@ type Options struct {
 	// ServeFrom names, as heard on the air, a station that runs this exact
 	// image and sends it to the target itself; Graywolf only authorises.
 	ServeFrom string `json:"serve_from,omitempty"`
+	// DepotSlot 1 or 2 stores the image in that slot of the station's image
+	// depot (8 MB boards) without installing it; 0 installs it as usual.
+	// ImageBoard is the board the image is built for, when it is not the station's.
+	DepotSlot  int    `json:"depot_slot,omitempty"`
+	ImageBoard string `json:"image_board,omitempty"`
 }
 
 func (o Options) Validate() error {
@@ -245,6 +251,7 @@ type Job struct {
 	Started                   time.Time  `json:"started"`
 	dir                       string
 	confirmed                 bool
+	depotStored               bool
 	bootProof                 *BootProof
 	rollbackObserved          bool
 	offlineBefore             bool
@@ -455,10 +462,22 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	if e = cfg.Validate(); e != nil {
 		return nil, e
 	}
-	if e = ValidateImage(image, cfg.TargetBoard); e != nil {
+	imageModel := cfg.TargetBoard
+	if opts.DepotSlot != 0 {
+		if opts.DepotSlot != 1 && opts.DepotSlot != 2 {
+			return nil, errors.New("depot slot must be 1 or 2")
+		}
+		if cfg.TargetBoard != "heltec-v3" && cfg.TargetBoard != "qrp-labs-lightgateway-plus" {
+			return nil, errors.New("the image depot exists only on 8 MB boards (Heltec V3, QRP Labs LightGateway Plus)")
+		}
+		if opts.ImageBoard != "" {
+			imageModel = opts.ImageBoard
+		}
+	}
+	if e = ValidateImage(image, imageModel); e != nil {
 		return nil, e
 	}
-	board, _ := TargetBoard(cfg.TargetBoard)
+	board, _ := TargetBoard(imageModel)
 	if opts.SharedRelayRF != "" {
 		if !address.MatchString(opts.SharedRelayRF) || opts.SharedRelayRF == signedTarget || opts.SharedRelayRF == source || opts.SharedRelayRF == target {
 			return nil, errors.New("shared-identity relay needs a distinct tactical routing address of at most 8 characters")
@@ -569,6 +588,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	}
 	if opts.ExerciseConfirmTimeout {
 		args = append(args, "--exercise-confirm-timeout")
+	}
+	if opts.DepotSlot != 0 {
+		args = append(args, "--depot-slot", strconv.Itoa(opts.DepotSlot-1))
 	}
 	if opts.ServeFrom != "" {
 		args = append(args, "--serve-from", serveSigned, "--serve-address", serveAddress, "--serve-key-file", filepath.Join(dir, "serve.key"))
@@ -703,6 +725,9 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			j.offlineBefore = true
 		case "offline_after_update":
 			j.offlineAfter = true
+		case "depot_stored":
+			j.depotStored = true
+			j.Phase = "stored"
 		case "radio_confirmed":
 			j.confirmed = validBootProof(event.Reply, j) && sameBoot(event.Reply, j.bootProof)
 			j.Phase = "checking_installation"
@@ -731,6 +756,10 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 	if err == nil && j.Options.PreflightOnly && j.RouteAuthenticated && j.SessionReleased && j.PreflightVerified {
 		j.State = "ready"
 		j.Phase = "ready"
+	} else if err == nil && j.Options.DepotSlot != 0 && j.depotStored {
+		j.State = "succeeded"
+		j.Phase = "stored"
+		j.Written = j.Total
 	} else if err == nil && j.confirmed && j.PostInstallVerified && (!j.Options.RequireOffline || j.offlineBefore && j.offlineAfter) && (!j.Options.ExerciseConfirmTimeout || j.rollbackObserved) {
 		j.State = "succeeded"
 		j.Phase = "confirmed"

@@ -325,7 +325,15 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 	if !ok {
 		return
 	}
-	opts := radioota.Options{PrepareRoute: true, PreflightOnly: preflight, ExpectedVersion: strings.TrimSpace(r.URL.Query().Get("expected_version")), ServeFrom: strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("serve_from")))}
+	opts := radioota.Options{PrepareRoute: true, PreflightOnly: preflight, ExpectedVersion: strings.TrimSpace(r.URL.Query().Get("expected_version")), ServeFrom: strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("serve_from"))), ImageBoard: strings.TrimSpace(r.URL.Query().Get("image_board"))}
+	if v := r.URL.Query().Get("depot_slot"); v != "" {
+		slot, err := strconv.Atoi(v)
+		if err != nil || slot < 1 || slot > 2 {
+			badRequest(w, "depot_slot must be 1 or 2")
+			return
+		}
+		opts.DepotSlot = slot
+	}
 	for name, dst := range map[string]*bool{"replace_existing": &opts.ReplaceExisting, "require_offline": &opts.RequireOffline, "exercise_confirm_timeout": &opts.ExerciseConfirmTimeout} {
 		if values, present := r.URL.Query()[name]; present {
 			if len(values) != 1 || (values[0] != "true" && values[0] != "false") {

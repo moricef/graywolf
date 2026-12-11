@@ -2971,9 +2971,17 @@ definitions:
     type: object
   radioota.Options:
     properties:
+      depot_slot:
+        description: |-
+          DepotSlot 1 or 2 stores the image in that slot of the station's image
+          depot (8 MB boards) without installing it; 0 installs it as usual.
+          ImageBoard is the board the image is built for, when it is not the station's.
+        type: integer
       exercise_confirm_timeout:
         type: boolean
       expected_version:
+        type: string
+      image_board:
         type: string
       preflight_only:
         type: boolean
