@@ -264,6 +264,14 @@
               {#if routeKeyNotice}<p role="status">{routeKeyNotice}</p>{/if}
               <p><strong>Firmware update on an existing route:</strong> reuse the key already installed in the relay and target. Enter it once in Graywolf, or leave this field blank to keep the saved key. Do not generate a new key for each update.</p>
               <p><strong>Initial setup of a new route:</strong> Generate creates a 43-character key. Provision that same key in the relay and target before deploying them, and save it in Graywolf. Generating or saving here does not send the key over radio or configure any device.</p>
+            {:else if cfg.has_route_secret || cfg.network_key_fingerprint}
+              <p>Route key saved in Graywolf (fingerprint {cfg.route_key_fingerprint || cfg.network_key_fingerprint}). Not used by direct transfers; reveal it to provision a new board.</p>
+              {#if cfg.route_secret}<input id="ota-route-key" type="text" readonly value={cfg.route_secret} spellcheck="false" />{/if}
+              <div class="buttons">
+                <Button variant="secondary" size="sm" disabled={running || busy || cfg.route_secret} onclick={revealRouteKey}>Reveal saved route key</Button>
+                <Button variant="secondary" size="sm" disabled={running || busy || !cfg.route_secret} onclick={copyRouteKey}>Copy route key</Button>
+              </div>
+              {#if routeKeyNotice}<p role="status">{routeKeyNotice}</p>{/if}
             {/if}
             <label><input type="checkbox" checked={!!cfg.target_normal} onchange={e=>{cfg.target_normal=e.currentTarget.checked?emptyProfile():null;frequencies.target_normal='';}} disabled={running || busy} />Target uses a different service profile</label>
             <div class="profiles">
