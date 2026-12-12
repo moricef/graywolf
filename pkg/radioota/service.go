@@ -82,10 +82,13 @@ type Settings struct {
 	RouteSecret    string `json:"route_secret,omitempty"`
 	HasRouteSecret bool   `json:"has_route_secret"`
 	// RouteKeyFingerprint matches the fingerprint the iGate WebUI shows for its route key.
-	RouteKeyFingerprint string   `json:"route_key_fingerprint,omitempty"`
-	Normal              Profile  `json:"normal"`
-	TargetNormal        *Profile `json:"target_normal,omitempty"`
-	Transfer            Profile  `json:"transfer"`
+	RouteKeyFingerprint string `json:"route_key_fingerprint,omitempty"`
+	// NetworkKeyFingerprint identifies the network route key Graywolf offers
+	// for every relayed route that has no key of its own.
+	NetworkKeyFingerprint string   `json:"network_key_fingerprint,omitempty"`
+	Normal                Profile  `json:"normal"`
+	TargetNormal          *Profile `json:"target_normal,omitempty"`
+	Transfer              Profile  `json:"transfer"`
 }
 
 func (s Settings) Validate() error {
@@ -348,8 +351,37 @@ func (s *Service) Settings(target string) (Settings, error) {
 	cfg, e := s.load(target)
 	cfg.HasRouteSecret = cfg.RouteSecret != ""
 	cfg.RouteKeyFingerprint = keyFingerprint(cfg.RouteSecret)
+	cfg.NetworkKeyFingerprint = keyFingerprint(s.networkKey())
 	cfg.RouteSecret = ""
 	return cfg, e
+}
+
+// networkKey is the route key shared by the network's relayed routes: the
+// first route key saved in Graywolf, offered for every route without one.
+func (s *Service) networkKey() string {
+	b, err := os.ReadFile(filepath.Join(s.root, "network-route.key"))
+	if err != nil || validSecret(strings.TrimSpace(string(b))) != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// RevealRouteKey returns the route key this station's route uses, its own or
+// the network key, so the operator can provision it on another board.
+func (s *Service) RevealRouteKey(target string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.load(target)
+	if err != nil {
+		return "", err
+	}
+	if cfg.RouteSecret != "" {
+		return cfg.RouteSecret, nil
+	}
+	if key := s.networkKey(); key != "" {
+		return key, nil
+	}
+	return "", errors.New("no route key is saved in Graywolf")
 }
 func (s *Service) Save(target string, cfg Settings) error {
 	cfg.Via = strings.ToUpper(strings.TrimSpace(cfg.Via))
@@ -382,8 +414,12 @@ func (s *Service) Save(target string, cfg Settings) error {
 	if cfg.RouteSecret == "" {
 		cfg.RouteSecret = old.RouteSecret
 	}
+	if cfg.RouteSecret == "" && cfg.Via != "" {
+		cfg.RouteSecret = s.networkKey()
+	}
 	cfg.HasRouteSecret = false
 	cfg.RouteKeyFingerprint = ""
+	cfg.NetworkKeyFingerprint = ""
 	if e = cfg.Validate(); e != nil {
 		return e
 	}
@@ -393,6 +429,11 @@ func (s *Service) Save(target string, cfg Settings) error {
 	}
 	if err := write(filepath.Join(s.root, "stations", key(target)+".json"), b); err != nil {
 		return err
+	}
+	if cfg.RouteSecret != "" && s.networkKey() == "" {
+		if err := write(filepath.Join(s.root, "network-route.key"), []byte(cfg.RouteSecret+"\n")); err != nil {
+			return err
+		}
 	}
 	if j := s.jobs[target]; j != nil && j.State == "ready" {
 		j.State = "stale"

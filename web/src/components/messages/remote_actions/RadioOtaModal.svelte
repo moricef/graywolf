@@ -93,6 +93,18 @@
       routeKeyNotice = 'Initial provisioning key generated. Before deploying this route, provision the relay and target with this same key and save it in Graywolf. No device has been changed.';
     } catch (e) { err = e.message; }
   }
+  async function revealRouteKey() {
+    if (busy || running) return;
+    if (!window.confirm('Show the saved route key in clear so it can be copied to another board? Anyone who sees it can build route frames for this network.')) return;
+    const destination = target, requestGeneration = generation;
+    err = ''; routeKeyNotice = '';
+    try {
+      const result = await otaRequest(`${base}/route-key/reveal`, {method: 'POST', signal:sessionController?.signal});
+      if (!isCurrent(destination, requestGeneration)) return;
+      cfg.route_secret = result.route_secret; showRouteKey = true;
+      routeKeyNotice = 'Saved route key shown. Copy it into the new board\'s Remote Management page and check that both show the same fingerprint.';
+    } catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
+  }
   async function copyRouteKey() {
     if (busy || running || !cfg?.route_secret) return;
     try {
@@ -242,10 +254,12 @@
               <input id="ota-route-key" type={showRouteKey ? 'text' : 'password'} bind:value={cfg.route_secret} autocomplete="new-password" spellcheck="false" />
               {#if keyLengthText(cfg.route_secret)}<p class:bad-key={keyLengthWrong(cfg.route_secret)}>{keyLengthText(cfg.route_secret)}</p>{/if}
               {#if cfg.route_key_fingerprint && !cfg.route_secret}<p>{fingerprintText(cfg.route_key_fingerprint)}</p>{/if}
+              {#if !cfg.has_route_secret && cfg.network_key_fingerprint && !cfg.route_secret}<p>Network route key (fingerprint {cfg.network_key_fingerprint}) will be used unless you enter another key.</p>{/if}
               <div class="buttons">
                 <Button variant="secondary" size="sm" disabled={running || busy} onclick={generateRouteKey}>Generate route key (initial setup)</Button>
                 <Button variant="secondary" size="sm" disabled={running || busy || !cfg.route_secret} onclick={() => showRouteKey = !showRouteKey}>{showRouteKey ? 'Hide route key' : 'Show route key'}</Button>
                 <Button variant="secondary" size="sm" disabled={running || busy || !cfg.route_secret} onclick={copyRouteKey}>Copy route key</Button>
+                <Button variant="secondary" size="sm" disabled={running || busy || cfg.route_secret || !(cfg.has_route_secret || cfg.network_key_fingerprint)} onclick={revealRouteKey}>Reveal saved route key</Button>
               </div>
               {#if routeKeyNotice}<p role="status">{routeKeyNotice}</p>{/if}
               <p><strong>Firmware update on an existing route:</strong> reuse the key already installed in the relay and target. Enter it once in Graywolf, or leave this field blank to keep the saved key. Do not generate a new key for each update.</p>

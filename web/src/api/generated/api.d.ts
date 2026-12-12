@@ -1807,6 +1807,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/radio-ota/{target}/route-key/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reveal the saved route key */
+        post: operations["revealRadioOTARouteKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/radio-ota/{target}/settings": {
         parameters: {
             query?: never;
@@ -4101,6 +4118,11 @@ export interface components {
             /** @description Chain lists further relays after Via, nearest first, towards the target. */
             chain?: components["schemas"]["radioota.Hop"][];
             has_route_secret?: boolean;
+            /**
+             * @description NetworkKeyFingerprint identifies the network route key Graywolf offers
+             *     for every relayed route that has no key of its own.
+             */
+            network_key_fingerprint?: string;
             normal?: components["schemas"]["radioota.Profile"];
             relay_recipient?: string;
             /** @description RouteKeyFingerprint matches the fingerprint the iGate WebUI shows for its route key. */
@@ -11165,6 +11187,40 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["radioota.Job"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    revealRadioOTARouteKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Target station */
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Conflict */

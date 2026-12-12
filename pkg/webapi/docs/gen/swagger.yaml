@@ -3021,6 +3021,11 @@ definitions:
         type: array
       has_route_secret:
         type: boolean
+      network_key_fingerprint:
+        description: |-
+          NetworkKeyFingerprint identifies the network route key Graywolf offers
+          for every relayed route that has no key of its own.
+        type: string
       normal:
         $ref: '#/definitions/radioota.Profile'
       relay_recipient:
@@ -8607,6 +8612,31 @@ paths:
       security:
         - CookieAuth: []
       summary: Restart the serving station
+      tags:
+        - radio-ota
+  /radio-ota/{target}/route-key/reveal:
+    post:
+      operationId: revealRadioOTARouteKey
+      parameters:
+        - description: Target station
+          in: path
+          name: target
+          required: true
+          type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Reveal the saved route key
       tags:
         - radio-ota
   /radio-ota/{target}/settings:

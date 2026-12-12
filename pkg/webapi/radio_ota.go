@@ -147,6 +147,7 @@ func (s *Server) registerRadioOTA(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/radio-ota/{target}/preflight", s.preflightRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/pause", s.pauseRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/restart-server", s.restartRadioOTAServer)
+	mux.HandleFunc("POST /api/radio-ota/{target}/route-key/reveal", s.revealRadioOTARouteKey)
 }
 func (s *Server) otaTarget(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if !s.requireRemoteActions(w) {
@@ -477,4 +478,28 @@ func (s *Server) restartRadioOTAServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.ota().Status(target))
+}
+
+// revealRadioOTARouteKey returns the saved route key for provisioning a board.
+//
+// @Summary Reveal the saved route key
+// @Tags radio-ota
+// @Param target path string true "Target station"
+// @Success 200 {object} map[string]string
+// @Failure 409 {object} webtypes.ErrorResponse
+// @Security CookieAuth
+// @ID revealRadioOTARouteKey
+// @Router /radio-ota/{target}/route-key/reveal [post]
+func (s *Server) revealRadioOTARouteKey(w http.ResponseWriter, r *http.Request) {
+	target, ok := s.otaTarget(w, r)
+	if !ok {
+		return
+	}
+	key, err := s.ota().RevealRouteKey(target)
+	if err != nil {
+		conflict(w, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"route_secret": key})
 }

@@ -7565,6 +7565,46 @@
                 }
             }
         },
+        "/radio-ota/{target}/route-key/reveal": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Reveal the saved route key",
+                "operationId": "revealRadioOTARouteKey",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Target station",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/radio-ota/{target}/settings": {
             "put": {
                 "security": [
@@ -13161,6 +13201,10 @@
                 },
                 "has_route_secret": {
                     "type": "boolean"
+                },
+                "network_key_fingerprint": {
+                    "description": "NetworkKeyFingerprint identifies the network route key Graywolf offers\nfor every relayed route that has no key of its own.",
+                    "type": "string"
                 },
                 "normal": {
                     "$ref": "#/definitions/radioota.Profile"
