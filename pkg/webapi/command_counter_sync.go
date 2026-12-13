@@ -58,7 +58,7 @@ func (s *Server) StartCommandCounterSync(ctx context.Context) {
 func (s *Server) handleCounterAnswer(ctx context.Context, m *configstore.Message) {
 	sent, _, err := s.messagesStore.List(ctx, messages.Filter{
 		Folder: "sent", ThreadKind: m.ThreadKind, ThreadKey: m.ThreadKey,
-		Since: time.Now().Add(-counterNonceWindow), Newest: true, Limit: 200,
+		Since: time.Now().UTC().Add(-counterNonceWindow), Newest: true, Limit: 200, // created_at is stored as UTC text
 	})
 	if err != nil {
 		return
