@@ -546,6 +546,11 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		e.emit("route_authenticated", map[string]any{"reply": before, "written": beforeReply.Written})
 	}
 	if e.preflightOnly {
+		// Firmware without an image depot does not answer, or refuses the
+		// operation; neither affects the preparation check.
+		if r, err := e.request(opDepotStatus, 0, nil, 0, 2); err == nil && r.Depot != nil {
+			e.emit("depot_status", map[string]any{"depot": r.Depot})
+		}
 		if err := e.releasePreflight(); err != nil {
 			return err
 		}

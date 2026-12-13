@@ -76,6 +76,36 @@ type radioReply struct {
 	HasNetwork                 bool
 	Radio                      *radioState
 	Serve                      *serveState
+	Depot                      *DepotInventory
+}
+
+// DepotInventory is a station's image depot (DEPOT_STATUS). Available is
+// false on boards without the 8 MB flash the depot needs.
+type DepotInventory struct {
+	Available bool        `json:"available"`
+	Slots     []DepotSlot `json:"slots"`
+}
+
+// DepotSlot describes one depot slot. Only a complete slot can be served.
+type DepotSlot struct {
+	Complete bool   `json:"complete"`
+	Size     uint32 `json:"size,omitempty"`
+	Board    string `json:"board,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
+
+const depotSlotBytes = 41
+
+func boardName(id uint32) string {
+	switch id {
+	case 0x54474732:
+		return "TTGO LoRa32 V2.1"
+	case 0x484C5633:
+		return "Heltec V3"
+	case 0x51524C50:
+		return "QRP Labs LightGateway Plus"
+	}
+	return fmt.Sprintf("unknown board 0x%08x", id)
 }
 
 // serveState is a serving station's progress (SERVE_STATUS).
@@ -117,6 +147,22 @@ func decodeReply(key []byte, source, target string, b []byte) (radioReply, error
 			return r, errors.New("invalid serving status")
 		}
 		r.Serve = &serveState{State: p[6], Failure: p[7], Position: binary.BigEndian.Uint32(p[8:12]), Total: binary.BigEndian.Uint32(p[12:16]), Repairs: binary.BigEndian.Uint32(p[16:20])}
+	case opDepotStatus:
+		if len(p) != 7+2*depotSlotBytes || p[6] > 1 {
+			return r, errors.New("invalid image depot status")
+		}
+		inv := &DepotInventory{Available: p[6] == 1}
+		for i := 0; i < 2; i++ {
+			s := p[7+i*depotSlotBytes : 7+(i+1)*depotSlotBytes]
+			slot := DepotSlot{Complete: s[0] == 1}
+			if slot.Complete {
+				slot.Size = binary.BigEndian.Uint32(s[1:5])
+				slot.Board = boardName(binary.BigEndian.Uint32(s[5:9]))
+				slot.SHA256 = hex.EncodeToString(s[9:41])
+			}
+			inv.Slots = append(inv.Slots, slot)
+		}
+		r.Depot = inv
 	case opNetwork:
 		if len(p) != 9 || p[6] > 3 || p[7] > 1 || p[8] > 1 {
 			return r, errors.New("invalid network status")

@@ -220,38 +220,39 @@ type BootProof struct {
 type Runner func(args []string, output io.Writer) error
 
 type Job struct {
-	RelayServiceRestored      bool       `json:"relay_service_restored"`
-	TargetServiceVerified     bool       `json:"target_service_verified"`
-	ControllerServiceRestored bool       `json:"controller_service_restored"`
-	RouteProof                *BootProof `json:"route_proof,omitempty"`
-	RolesChanged              []string   `json:"roles_changed,omitempty"`
-	Relay                     string     `json:"relay,omitempty"`
-	ServeFrom                 string     `json:"serve_from,omitempty"`
-	RelayRecipient            string     `json:"relay_recipient,omitempty"`
-	Chain                     []Hop      `json:"chain,omitempty"`
-	RouteAuthenticated        bool       `json:"route_authenticated"`
-	SessionReleased           bool       `json:"session_released"`
-	PreflightVerified         bool       `json:"preflight_verified"`
-	Engine                    string     `json:"engine"`
-	BoardID                   uint32     `json:"board_id"`
-	TargetBoard               string     `json:"target_board"`
-	Source                    string     `json:"source"`
-	SignedTarget              string     `json:"signed_target"`
-	ExpectedVersion           string     `json:"expected_version"`
-	BlockSize                 int        `json:"block_size"`
-	Options                   Options    `json:"options"`
-	PostInstallVerified       bool       `json:"post_install_verified"`
-	Final                     *BootProof `json:"final,omitempty"`
-	ID                        string     `json:"id"`
-	Target                    string     `json:"target"`
-	State                     string     `json:"state"`
-	Phase                     string     `json:"phase"`
-	Written                   int        `json:"written"`
-	Total                     int        `json:"total"`
-	SHA256                    string     `json:"sha256"`
-	Error                     string     `json:"error,omitempty"`
-	CanPause                  bool       `json:"can_pause"`
-	Started                   time.Time  `json:"started"`
+	RelayServiceRestored      bool            `json:"relay_service_restored"`
+	TargetServiceVerified     bool            `json:"target_service_verified"`
+	ControllerServiceRestored bool            `json:"controller_service_restored"`
+	RouteProof                *BootProof      `json:"route_proof,omitempty"`
+	Depot                     *DepotInventory `json:"depot,omitempty"`
+	RolesChanged              []string        `json:"roles_changed,omitempty"`
+	Relay                     string          `json:"relay,omitempty"`
+	ServeFrom                 string          `json:"serve_from,omitempty"`
+	RelayRecipient            string          `json:"relay_recipient,omitempty"`
+	Chain                     []Hop           `json:"chain,omitempty"`
+	RouteAuthenticated        bool            `json:"route_authenticated"`
+	SessionReleased           bool            `json:"session_released"`
+	PreflightVerified         bool            `json:"preflight_verified"`
+	Engine                    string          `json:"engine"`
+	BoardID                   uint32          `json:"board_id"`
+	TargetBoard               string          `json:"target_board"`
+	Source                    string          `json:"source"`
+	SignedTarget              string          `json:"signed_target"`
+	ExpectedVersion           string          `json:"expected_version"`
+	BlockSize                 int             `json:"block_size"`
+	Options                   Options         `json:"options"`
+	PostInstallVerified       bool            `json:"post_install_verified"`
+	Final                     *BootProof      `json:"final,omitempty"`
+	ID                        string          `json:"id"`
+	Target                    string          `json:"target"`
+	State                     string          `json:"state"`
+	Phase                     string          `json:"phase"`
+	Written                   int             `json:"written"`
+	Total                     int             `json:"total"`
+	SHA256                    string          `json:"sha256"`
+	Error                     string          `json:"error,omitempty"`
+	CanPause                  bool            `json:"can_pause"`
+	Started                   time.Time       `json:"started"`
 	dir                       string
 	confirmed                 bool
 	depotStored               bool
@@ -683,14 +684,15 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			_, _ = log.Write(append(append([]byte{}, line...), '\n'))
 		}
 		var event struct {
-			Event     string     `json:"event"`
-			Op        int        `json:"op"`
-			Status    int        `json:"status"`
-			Written   int        `json:"written"`
-			Reply     *BootProof `json:"reply"`
-			Recipient string     `json:"recipient"`
-			Message   string     `json:"message"`
-			Error     string     `json:"error"`
+			Event     string          `json:"event"`
+			Op        int             `json:"op"`
+			Status    int             `json:"status"`
+			Written   int             `json:"written"`
+			Reply     *BootProof      `json:"reply"`
+			Depot     *DepotInventory `json:"depot"`
+			Recipient string          `json:"recipient"`
+			Message   string          `json:"message"`
+			Error     string          `json:"error"`
 		}
 		if json.Unmarshal(line, &event) != nil {
 			continue
@@ -723,12 +725,14 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			j.SessionReleased = true
 		case "preflight_verified":
 			j.PreflightVerified = true
+		case "depot_status":
+			j.Depot = event.Depot
 
 		case "restoration_unconfirmed":
 			j.Phase = "restoration_failed"
 			j.Error = "Radio restoration could not be confirmed. Check the retained transfer log before resuming."
 		case "protocol_rejected":
-			if event.Status == 1 {
+			if event.Status == 1 && event.Op != int(opDepotStatus) {
 				switch event.Op {
 				case 1, 15:
 					j.Error = "Station refused the transfer opening (FORMAT). Check target board, manifest, image size and page geometry. Operation details are retained on the Graywolf host."

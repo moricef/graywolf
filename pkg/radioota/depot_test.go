@@ -55,3 +55,35 @@ func TestDepotNeedsAnEightMegabyteStation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func depotPreflight(t *testing.T, board uint32, fault string) string {
+	t.Helper()
+	p := preparedFake(board, "F4MLV-10")
+	p.fakeOTA.fault = fault
+	p.committed = 4096
+	args := append(nativeArgs(t, p.fakeOTA), "--prepare-route", "--recipient", p.rfTarget, "--relay-recipient", p.rfRelay, "--preflight-only")
+	var log bytes.Buffer
+	if err := runNative(args, &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign}); err != nil {
+		t.Fatal(err, log.String())
+	}
+	if p.committed != 4096 || p.manifestCount != 0 {
+		t.Fatal("preflight changed candidate")
+	}
+	return log.String()
+}
+
+func TestPreflightReportsTheImageDepot(t *testing.T) {
+	out := depotPreflight(t, 0x484c5633, "")
+	want := `"slots":[{"complete":false},{"complete":true,"size":1806144,"board":"TTGO LoRa32 V2.1","sha256":"` + strings.Repeat("87", 32) + `"}]`
+	if !strings.Contains(out, `"event":"depot_status"`) || !strings.Contains(out, want) {
+		t.Fatal(out)
+	}
+}
+
+// Firmware older than the depot refuses DEPOT_STATUS; the check still passes.
+func TestPreflightWithoutDepotFirmwareStillSucceeds(t *testing.T) {
+	out := depotPreflight(t, 0x54474732, "no-depot")
+	if strings.Contains(out, `"event":"depot_status"`) || !strings.Contains(out, "preflight_verified") {
+		t.Fatal(out)
+	}
+}

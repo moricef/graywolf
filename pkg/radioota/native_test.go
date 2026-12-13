@@ -127,6 +127,8 @@ func (p *fakeOTA) reply(op, status byte, offset uint32, body []byte) {
 		payload = binary.BigEndian.AppendUint32(payload, mask)
 	case 14:
 		payload = append(payload, 0, 0, 0)
+	case opDepotStatus:
+		payload = append(payload, body...)
 	default:
 		pending := byte(0)
 		if p.pending {
@@ -225,6 +227,20 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			return len(b), nil
 		}
 		switch op {
+		case opDepotStatus:
+			if p.fault == "no-depot" {
+				p.reply(op, 1, offset, nil) // firmware without a depot
+				return len(b), nil
+			}
+			body := make([]byte, 1+2*depotSlotBytes)
+			body[0] = 1
+			slot := body[1+depotSlotBytes:]
+			slot[0] = 1
+			binary.BigEndian.PutUint32(slot[1:5], 1806144)
+			binary.BigEndian.PutUint32(slot[5:9], 0x54474732)
+			copy(slot[9:41], bytes.Repeat([]byte{0x87}, 32))
+			p.reply(op, 0, offset, body)
+			return len(b), nil
 		case opDepotSelect:
 			if p.fault == "no-depot" {
 				p.reply(op, 2, offset, nil)

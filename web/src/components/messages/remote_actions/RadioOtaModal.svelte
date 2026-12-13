@@ -362,6 +362,7 @@
             <p>Attempt: {job.options?.preflight_only ? 'route check only' : job.options?.exercise_confirm_timeout ? 'rollback validation' : 'normal'} · {job.block_size || 128}-byte blocks · expected {job.expected_version || 'not recorded'}</p>
             {#if job.roles_changed?.length}<p>Route roles saved on: {job.roles_changed.join(', ')}. These changes remain in the devices.</p>{/if}
             {#if job.route_proof}<p>Authenticated initial firmware: {job.route_proof.version} · active 0x{job.route_proof.running.toString(16)} · boot 0x{job.route_proof.boot.toString(16)}</p>{/if}
+            {#if job.depot}<p>Image depot: {job.depot.available ? job.depot.slots.map((d, i) => `slot ${i}: ${d.complete ? `${d.board} · ${d.size} bytes · SHA-256 ${d.sha256.slice(0, 8)}` : 'empty'}`).join(' · ') : 'none on this board'}</p>{/if}
             {#if job.final}<p>Installed: {job.final.version} · active 0x{job.final.running.toString(16)} · boot 0x{job.final.boot.toString(16)} · pending: {String(job.final.pending)}</p>{/if}
             {#if job.sha256}<p class="hash">Image SHA-256: {job.sha256}</p>{/if}
           {/if}

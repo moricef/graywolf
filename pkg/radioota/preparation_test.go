@@ -219,7 +219,7 @@ func TestPreparationProbePreservesCandidateAndRequiresHMAC(t *testing.T) {
 				t.Fatal("preflight changed candidate")
 			}
 			for _, op := range p.ops {
-				if op == 5 || op == 11 || op >= 15 {
+				if op == 5 || op == 11 || (op >= 15 && op != opDepotStatus) { // DEPOT_STATUS only reads
 					t.Fatal("preflight sent a destructive/transfer operation", op)
 				}
 			}
