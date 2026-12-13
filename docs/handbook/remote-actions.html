@@ -412,6 +412,7 @@
         <tr><td>TX on</td><td><code>TX=ON</code></td><td>Enable radio transmission.</td></tr>
         <tr><td>TX off</td><td><code>TX=OFF</code></td><td>Disable radio transmission. Graywolf asks for confirmation.</td></tr>
         <tr><td>Save config</td><td><code>COMMIT</code></td><td>Save the current configuration for the next reboot.</td></tr>
+        <tr><td>Restart</td><td><code>RESTART</code></td><td>Restart the iGate after its answer is sent. Graywolf asks for confirmation.</td></tr>
       </tbody>
     </table>
 
@@ -425,7 +426,7 @@
     <p>
       For another command, enter it in <strong>Authenticated command</strong>
       and click <strong>Send signed command</strong>, for example
-      <code>OTA=?</code>, <code>OTA=PROFILE,434550000,250000,8,6,3</code>,
+      <code>RXT=?</code>, <code>RXT=ON</code>, <code>OTA=?</code>, <code>OTA=PROFILE,434550000,250000,8,6,3</code>,
       <code>OTA=FAST,30</code> or <code>OTA=NORMAL</code>.
       Enter only the command, without <code>@@#</code> or <code>!RC1</code>.
       The same saved key, signed identity, counter and conversation route apply.
@@ -445,6 +446,41 @@
       (<code>PROFILE</code>, <code>FAST</code>, <code>NORMAL</code>) still
       require radio validation. An ACK for an unsigned <code>@@#OTA=?</code> message
       does not validate OTA execution.
+    </p>
+
+    <h3>Command counter</h3>
+    <p>
+      Each signed command carries a counter, and an iGate runs a counter only
+      once: it silently ignores a command whose counter it has already
+      accepted. Graywolf keeps the counter per key, not per conversation.
+      Removing the key entry and installing the same key again, changing the
+      RF recipient, or pasting the same key again therefore continues the
+      counter. A spare board prepared with a deployed board&rsquo;s key shares
+      the same counter sequence.
+    </p>
+    <p>
+      When Graywolf has no counter for a key (a new key, or a Graywolf
+      database restored without it), the first signed command is preceded by
+      the query <code>?RCC</code> followed by a random code. The panel shows
+      <em>Synchronising the command counter&hellip;</em> for at most
+      20&nbsp;seconds. An iGate with firmware <code>fw-ota2.3-20261213</code>
+      (14:55 UTC build) or later answers
+      <code>RCC &lt;counter&gt; &lt;code&gt; &lt;signature&gt;</code>, signed
+      with the command key, and Graywolf continues above that counter. Older
+      firmware does not answer; the command is then sent after 20&nbsp;seconds
+      with the counter Graywolf has.
+    </p>
+    <p>
+      If an iGate receives a command whose counter is far behind the last one
+      it accepted, it does not run it and sends the same <code>RCC</code>
+      answer. Graywolf then signs that command again with a new counter and
+      sends it once by itself. Graywolf never resends a command only because
+      no reply arrived, so a command whose reply was lost is not run twice.
+    </p>
+    <p class="note">
+      Keep a copy of each command key when you generate it. Graywolf and the
+      iGate show only its fingerprint afterwards; without the key, a removed
+      entry cannot be installed again.
     </p>
 
     <p class="note">

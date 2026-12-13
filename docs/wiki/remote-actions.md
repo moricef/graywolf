@@ -75,9 +75,12 @@ The legacy managers list still gates
 The same drawer also contains a separate controller for CA2RXU iGates using
 the `!RC1` protocol. It is deliberately independent from the `@@`/TOTP macro
 system: CA2RXU commands use HMAC-SHA-256 over the controller, target, key ID,
-persistent counter and exact command. The five shortcuts remain `EM=ON`,
-`EM=OFF`, `TX=ON`, `TX=OFF` and `COMMIT`; a free-form authenticated-command
-field uses the same endpoint, key, signed identity and persistent counter.
+persistent counter and exact command. The six shortcuts are `EM=ON`,
+`EM=OFF`, `TX=ON`, `TX=OFF`, `COMMIT` and `RESTART`; the free-form
+"Authenticated command" field ("Send signed command") uses the same endpoint,
+key, signed identity and persistent counter. Use it for `RXT=?`, `RXT=ON`,
+`RXT=OFF` and `OTA=...`. Text typed in the conversation's message box is sent
+unsigned: an iGate ignores `RXT=?` sent that way.
 There is no command allowlist in Graywolf: firmware decides which commands it
 supports. Commands are trimmed and uppercased, start with an ASCII letter,
 and contain printable ASCII without spaces, colon, braces, pipe or tilde.
@@ -94,8 +97,7 @@ verified signed `RXT=?` and `OTA=?` queries over RF to `GENATX`, with replies
 (`PROFILE`, `FAST`, `NORMAL`) still require radio validation.
 
 The sender implementation is in `command_auth.go`. One 32-byte Base64URL key
-and one monotonically increasing counter are stored per target in
-`remote_command_credentials` (fork migration 30, consolidated by migration 31).
+is stored per target in `remote_command_credentials` (fork migration 30, consolidated by migration 31).
 Upstream independently used version 30 for the serial KISS default repair.
 Migration 31 runs both idempotent steps so databases from either history
 converge without replacing stored keys or counters. Migration 32 adds
@@ -104,8 +106,43 @@ counters and timestamps. Create/update normalize the signed identity with
 `NormalizeTargetCall` (maximum 9 characters). On create, empty or omitted
 defaults to the RF target. On API update, omitted or null preserves the stored
 signed identity; an explicit empty string defaults to the RF target.
-Changing the identity does not reset the counter;
-only secret replacement does.
+Changing the identity does not reset the counter.
+
+The counter belongs to the key, not to the entry. Migration 33 adds
+`remote_command_key_counters`, keyed by the full SHA-256 of the decoded key
+(the key itself is not stored there), and seeds it from existing entries.
+Each signed command takes the next value above both the entry's counter and
+the key's recorded counter. Deleting and recreating an entry, renaming it, or
+pasting the same key again therefore continues the counter; an iGate would
+otherwise silently ignore counters it has already accepted. A spare board
+sharing a deployed board's key draws from the same sequence. Pasting a
+different key resumes that key where it last stopped, 0 for a new key.
+
+Counter resynchronisation (`counter_sync.go`, `command_counter_sync.go`)
+covers what Graywolf cannot know: a new key, or a lost database. When no
+counter is recorded for the key, the first signed command is preceded by the
+unsigned query `?RCC <nonce>` (8 base-36 digits), and the panel shows
+"Synchronising the command counter..." for at most 20 seconds. An iGate with
+firmware `fw-ota2.3-20261213` (14:55 UTC build) or later answers its
+authorised controller only with `RCC <highest accepted counter> <nonce>
+<tag>`. The tag is HMAC-SHA-256 under the command key over the domain
+`LORA-APRS-RCC`, version byte 1, then controller (with SSID), the iGate's
+signed identity and the nonce as length-prefixed strings, and the counter as
+8 big-endian bytes, truncated to 12 bytes and Base64URL-encoded. The trailing
+` *xy*` marker of iGate answers is not authenticated. Graywolf accepts an
+answer only when the tag verifies and the nonce is one it sent to that
+station within 15 minutes, and only ever raises the counter. Firmware without
+this answer stays silent; the command is then signed after 20 seconds with
+the counter Graywolf has.
+
+The same answer is sent unprompted when an iGate receives a signed command
+whose counter is older than its 64-value replay window: such a command is not
+run, and the answer names the refused counter as nonce. Graywolf then signs
+that command again above the reported counter and sends it once, if it is
+less than 10 minutes old. A command is never sent again on silence alone, so
+a command whose reply was lost is not run twice. Verified over RF on
+13 December 2026 with a TTGO: `?RCC` after the counter was erased, and the
+automatic resend of a command refused at counter 2 against an iGate at 101.
 
 The credential dialog exposes both the RF recipient and signed identity.
 Changing the RF recipient updates the existing credential by ID, retains its
