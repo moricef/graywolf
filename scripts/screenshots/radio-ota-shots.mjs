@@ -72,7 +72,7 @@ try {
   await open(null);
   await page.locator('input[type="file"]').setInputFiles(image);
   await page.getByLabel('Expected firmware version', { exact: true }).fill('4.0.2RXT-OTA2.2');
-  await page.getByLabel('Discard the previous inactive candidate').check();
+  await page.getByLabel('Discard the previous inactive candidate (erases its resume point)').check();
   await shot('04-this-update', label('Application firmware (.bin)'), button('Update firmware'));
   await open('ready');
   await shot('05-route-checked', label('Route checked; no firmware transferred'), page.getByText('Image SHA-256:').first());

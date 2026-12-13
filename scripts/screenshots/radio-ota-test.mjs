@@ -24,10 +24,10 @@ await page.route('**/api/**',async route=>{
 });
 try {
  await page.goto(base+'/tests/radio-ota.html');
- await page.getByText('Firmware transfer is included in Graywolf. No Python or external scripts are required.',{exact:true}).waitFor();
+ await page.getByText(/^Controller: /).first().waitFor();
  assert.equal(await page.getByLabel('Target board (required)',{exact:true}).inputValue(),'');
  await page.getByLabel('Target board (required)',{exact:true}).selectOption('qrp-labs-lightgateway-plus');
- await page.getByText('Software tests only; hardware validation still required.',{exact:true}).waitFor();
+ await page.getByText('Updated over RF in the field.',{exact:true}).waitFor();
  await page.getByLabel('Controller USB port on the Graywolf host').fill('COM4');
  await page.getByLabel('Frequency (MHz)',{exact:true}).first().fill('433.775');
  await page.getByLabel('Coding rate',{exact:true}).first().selectOption('5');
@@ -108,7 +108,7 @@ try {
  await page.getByLabel('Expected firmware version',{exact:true}).fill('4.0.2RXT-OTA-B');
  await page.getByLabel('Application firmware (.bin)').setInputFiles({name:'firmware.bin',mimeType:'application/octet-stream',buffer:Buffer.alloc(512)});
  assert.equal(await page.getByLabel('Application firmware (.bin)').evaluate(el=>el.files[0]?.name),'firmware.bin');
- const retainedLabels=['Discard the previous inactive candidate','Require target offline (Wi-Fi off, no active IP interface)','Validation: test automatic rollback before confirming'];
+ const retainedLabels=['Discard the previous inactive candidate (erases its resume point)','Require target offline (Wi-Fi off, no active IP interface)','Validation: test automatic rollback before confirming'];
  for(const label of retainedLabels)await page.getByLabel(label,{exact:true}).check();
  for(let i=0;i<3;i++){await page.evaluate(()=>window.refreshRadioOtaConversation());await page.waitForTimeout(120);}
  assert.equal(await page.getByLabel('Application firmware (.bin)').evaluate(el=>el.files[0]?.name),'firmware.bin','conversation refresh reset the file');
@@ -155,7 +155,7 @@ try {
  assert.equal(await page.getByRole('progressbar').count(),0);
 
  page.on('dialog',d=>{assert.match(d.message(),/VALIDATION/);assert.match(d.message(),/128-byte blocks/);assert.match(d.message(),/Discard the inactive candidate/);d.accept();});
- for(const label of ['Discard the previous inactive candidate','Require target offline (Wi-Fi off, no active IP interface)','Validation: test automatic rollback before confirming']){const input=page.getByLabel(label,{exact:true});assert.equal(await input.isChecked(),false);await input.check();}
+ for(const label of ['Discard the previous inactive candidate (erases its resume point)','Require target offline (Wi-Fi off, no active IP interface)','Validation: test automatic rollback before confirming']){const input=page.getByLabel(label,{exact:true});assert.equal(await input.isChecked(),false);await input.check();}
  await page.getByLabel('Application firmware (.bin)').setInputFiles({name:'firmware.bin',mimeType:'application/octet-stream',buffer:(()=>{const b=Buffer.alloc(512);b.write('4.0.2RXT-OTA-B',48);return b;})()});
  await page.getByRole('button',{name:'Update firmware',exact:true}).click();
  await page.getByText('Sending firmware · 50%',{exact:true}).waitFor();assert.equal(uploads,1);

@@ -221,7 +221,6 @@
   </Modal.Header>
   <Modal.Body>
     <div class="ota">
-      <p>Firmware transfer is included in Graywolf. No Python or external scripts are required.</p>
       <p>Controller: {controller || 'loading…'} · RF recipient: {target} · Signed station: {signedTarget || 'loading…'}. The installed control key is used.</p>
       {#if loaded && !ready}<p role="alert" class="error">{engineError}</p>{/if}
       {#if cfg}
@@ -239,7 +238,7 @@
               {#each otaBoards as board}<option value={board.value}>{board.label}</option>{/each}
             </select>
             {#if otaBoard(cfg.target_board)}<p>{otaBoard(cfg.target_board).validation}</p>{/if}
-            <p>The target model is independent of the controller connected by USB. Select the exact OTA firmware variant; a chip-family check cannot distinguish Heltec from QRP Labs.</p>
+            <details class="help"><summary>?</summary><p>The board of the station being updated, not of the USB controller. Graywolf cannot tell a Heltec image from a QRP Labs image by its chip: select the exact board.</p></details>
             <label for="ota-bridge">Controller USB port on the Graywolf host</label>
             <input id="ota-bridge" list="ota-ports" bind:value={cfg.bridge} placeholder="COM4 or /dev/serial/by-id/…" />
             <datalist id="ota-ports">{#each bridgePorts as port}<option value={port.path}>{port.description || port.path}</option>{/each}</datalist>
@@ -249,7 +248,7 @@
               {#if cfg.via && cfg.relay_recipient && cfg.relay_recipient === cfg.relay_name.trim().toUpperCase()}<p>Signed identity, from its control key: {cfg.via}</p>{/if}
               <label for="ota-relay-chain">Further relays towards the target (optional)</label>
               <Input id="ota-relay-chain" bind:value={cfg.chain_text} placeholder="RELAY2, RELAY3" />
-              <p>Nearest first, after the relay above, each as named on the air. Graywolf takes each relay's signed identity from its control key, so the Station-tab Callsign-SSID is not entered here. Each relay needs firmware 4.0.2RXT-OTA2.2 or later, the shared route key, digipeating enabled and an authenticated-control key in Graywolf. A relay chain uses one common service profile.</p>
+              <details class="help"><summary>?</summary><p>Nearest first, each as named on the air. Each relay needs the route key, digipeating enabled and a control key in Graywolf; a chain uses one common service profile.</p></details>
               <label for="ota-route-key">Shared route key {cfg.has_route_secret ? '(saved; leave blank to keep)' : ''}</label>
               <input id="ota-route-key" type={showRouteKey ? 'text' : 'password'} bind:value={cfg.route_secret} autocomplete="new-password" spellcheck="false" />
               {#if keyLengthText(cfg.route_secret)}<p class:bad-key={keyLengthWrong(cfg.route_secret)}>{keyLengthText(cfg.route_secret)}</p>{/if}
@@ -262,8 +261,7 @@
                 <Button variant="secondary" size="sm" disabled={running || busy || !!cfg.route_secret || !(cfg.has_route_secret || cfg.network_key_fingerprint)} onclick={revealRouteKey}>Reveal saved route key</Button>
               </div>
               {#if routeKeyNotice}<p role="status">{routeKeyNotice}</p>{/if}
-              <p><strong>Firmware update on an existing route:</strong> reuse the key already installed in the relay and target. Enter it once in Graywolf, or leave this field blank to keep the saved key. Do not generate a new key for each update.</p>
-              <p><strong>Initial setup of a new route:</strong> Generate creates a 43-character key. Provision that same key in the relay and target before deploying them, and save it in Graywolf. Generating or saving here does not send the key over radio or configure any device.</p>
+              <details class="help"><summary>?</summary><p>The same key must be installed on every relay and target. Keep the saved key for updates; generate one only when setting up a new network, then install it on each board. Nothing is sent over radio from here.</p></details>
             {:else if cfg.has_route_secret || cfg.network_key_fingerprint}
               <p>Route key saved in Graywolf (fingerprint {cfg.route_key_fingerprint || cfg.network_key_fingerprint}). Not used by direct transfers; reveal it to provision a new board.</p>
               {#if cfg.route_secret}<input id="ota-route-key" type="text" readonly value={cfg.route_secret} spellcheck="false" />{/if}
@@ -299,7 +297,7 @@
                 </fieldset>
               {/each}
             </div>
-            <p>Existing keys are reused. Different service profiles require coordination firmware v1 on the controller, relay and target. The relay temporarily joins the target and returns to its own service after the operation. Permanent radio settings are not changed. Select the controller USB port, never the target port.</p>
+            {#if cfg.target_normal}<p>A different target service profile needs a relay: it joins the target temporarily and returns to its own service afterwards.</p>{/if}
             <Button onclick={save} disabled={busy || !otaBoard(cfg.target_board)}>Save OTA settings</Button>
           </fieldset>
         {/if}
@@ -322,21 +320,18 @@
           {#if firmware}
             <label for="ota-selected-filename">Selected firmware filename (select text to copy)</label>
             <input id="ota-selected-filename" type="text" readonly value={firmware.name} spellcheck="false" />
-            <p>Copy text from this field without reopening the file picker. Enter the radio firmware version below, without the filename prefix or .bin extension.</p>
             <Button variant="secondary" size="sm" disabled={running || busy} onclick={removeFirmware}>Remove selected firmware</Button>
           {/if}
-          <p>Target board: {otaBoard(cfg.target_board)?.label || 'not selected'}. Select the matching OTA-compatible application image, not a merged flash image.</p>
-          {#if !editing}<p>{otaBoard(cfg.target_board)?.validation}</p>{/if}
-          <p>Bench reference: about 85 minutes of sending for 1.78 MB in 128-byte blocks, through one relay on a deliberately weakened link, link losses included. Each additional relay lengthens the transfer; an operation is limited to two hours. Relays are unavailable for APRS traffic during the operation.</p>
+          <p>Application image (*-app.bin) for {options.depot_slot && options.image_board ? otaBoard(options.image_board)?.label : otaBoard(cfg.target_board)?.label || 'the selected board'}, not a merged *-full.bin.</p>
           {#if imageDetails}<p>Image descriptor: {imageDetails.descriptor} · {imageDetails.size} bytes · 128-byte blocks · uncompressed</p><p class="hash">SHA-256: {imageDetails.sha256 || 'calculated by Graywolf after upload (browser has no WebCrypto)'}</p>{/if}
           <fieldset disabled={running || busy}>
             <legend>This update only</legend>
             <label for="ota-expected-version">Expected firmware version</label>
             <input id="ota-expected-version" type="text" maxlength="40" bind:value={options.expected_version} placeholder="Version reported by the candidate, e.g. 4.0.2RXT-OTA2.2" required />
-            <p>Use the firmware version announced by the candidate after reboot. The image descriptor may contain only the ESP-IDF version.</p>
+            <p>As reported by the new firmware after reboot (file name without .bin).</p>
             <label for="ota-serve-from">Served by (optional, as named on the air)</label>
             <Input id="ota-serve-from" bind:value={options.serve_from} maxlength={9} placeholder="FLGSTF" />
-            <p>A station that runs exactly this image, or keeps it in its image depot, and hears the target directly sends it itself. Graywolf authorises the image, follows the progress and activates it; it sends no firmware blocks. The station needs a control key in Graywolf. Not available through a relay route.</p>
+            <details class="help"><summary>?</summary><p>A station that runs this exact image, or keeps it in its image depot, and hears the target directly sends it instead of Graywolf. Graywolf still authorises, follows and activates. The station needs a control key in Graywolf. Not through a relay route.</p></details>
             <label for="ota-depot-slot">Destination</label>
             <select id="ota-depot-slot" bind:value={options.depot_slot}>
               <option value={0}>Install and activate on {target}</option>
@@ -349,13 +344,12 @@
                 <option value="">Same board as {target}</option>
                 {#each otaBoards as board}<option value={board.value}>{board.label}</option>{/each}
               </select>
-              <p>The image depot exists on 8 MB boards only (Heltec V3, QRP Labs LightGateway Plus). A depot image is checked by SHA-256 but never activated; the station can then serve it to neighbours of that board.</p>
+              <details class="help"><summary>?</summary><p>Image depot of 8 MB boards (Heltec V3, QRP Labs): the image is checked but never installed, and the station can then serve it to neighbours of that board.</p></details>
             {/if}
-            <label><input type="checkbox" bind:checked={options.replace_existing} /> Discard the previous inactive candidate</label>
-            <p>Destructive: removes its saved resume point. Leave unchecked to resume the same image.</p>
+            <label><input type="checkbox" bind:checked={options.replace_existing} /> Discard the previous inactive candidate (erases its resume point)</label>
             <label><input type="checkbox" bind:checked={options.require_offline} /> Require target offline (Wi-Fi off, no active IP interface)</label>
             <label><input type="checkbox" bind:checked={options.exercise_confirm_timeout} /> Validation: test automatic rollback before confirming</label>
-            <p>Normal updates confirm immediately. Validation deliberately withholds confirmation for 190 seconds, checks rollback, then reactivates and confirms the candidate.</p>
+            <details class="help"><summary>?</summary><p>Withholds confirmation for 190 seconds, checks the automatic rollback, then reactivates and confirms the new firmware.</p></details>
           </fieldset>
           {#if job}
             {#if !running}
@@ -378,8 +372,7 @@
             {#if running}<Button variant="secondary" onclick={pause} disabled={!job.can_pause || busy}>Pause</Button>{/if}
             {#if running && job.serve_from}<Button variant="secondary" onclick={restartServer} disabled={busy}>Restart serving station</Button>{/if}
           </div>
-          <p>A route check preserves the inactive candidate and sends no firmware blocks. {separateService ? 'The temporary rendezvous requires coordination firmware v1, including in the candidate image. Hardware validation is still pending.' : 'Session release adds at least 65 seconds to the radio exchanges.'} The relay is unavailable for APRS traffic during preparation. Selected route roles remain saved on the devices. Every update rechecks the route.</p>
-          <p>Closing this window leaves the transfer running on the Graywolf host. Keep Graywolf and its radio bridge powered on.</p>
+          <details class="help"><summary>?</summary><p>Check preparation verifies the route and sends no firmware. {cfg.via ? 'Relays are unavailable for APRS traffic during the operation, which is limited to two hours. ' : ''}Closing this window leaves the transfer running in Graywolf.</p></details>
       {:else}<p>Loading station settings…</p>{/if}
     </div>
   </Modal.Body>
@@ -407,5 +400,8 @@
  .settings-heading,.buttons {display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
  .saved-profiles {width:100%;border-collapse:collapse;font-size:12px}.saved-profiles th,.saved-profiles td {text-align:left;padding:7px;border-bottom:1px solid var(--color-border)}
  progress {width:100%;height:20px}.hash {overflow-wrap:anywhere}
+ details.help {font-size:12px;opacity:.85;margin:-2px 0 6px}
+ details.help summary {cursor:pointer;width:fit-content;padding:0 6px;border:1px solid currentColor;border-radius:9px;list-style:none}
+ details.help summary::-webkit-details-marker {display:none}
  @media(max-width:500px){.profiles{grid-template-columns:1fr}}
 </style>
