@@ -14,6 +14,10 @@ func TestVerifyCounterAnswerVector(t *testing.T) {
 	if !ok || got.Counter != 1234 || got.Nonce != "0K7Q2XZA" {
 		t.Fatalf("%+v %v", got, ok)
 	}
+	// As received over the air, with the iGate's answer marker.
+	if got, ok := VerifyCounterAnswer(publishedRemoteCommandSecret, "F4MLV-2", "F4MLV-16", counterAnswerVector+" *ej*"); !ok || got.Counter != 1234 {
+		t.Fatalf("answer with marker: %+v %v", got, ok)
+	}
 	for _, bad := range []struct{ controller, target, text string }{
 		{"F4MLV-3", "F4MLV-16", counterAnswerVector},
 		{"F4MLV-2", "F4MLV-15", counterAnswerVector},

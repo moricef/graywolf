@@ -57,6 +57,11 @@ func counterTag(secret []byte, controller, target, nonce string, counter uint64)
 // whose signed identity is target, addressed to controller.
 func VerifyCounterAnswer(secretBase64URL, controller, target, text string) (CounterAnswer, bool) {
 	fields := strings.Fields(strings.TrimSpace(text))
+	// iGate answers end with a " *xy*" marker that keeps identical answers
+	// distinct; it is not part of the authenticated text.
+	if n := len(fields); n == 5 && len(fields[4]) == 4 && fields[4][0] == '*' && fields[4][3] == '*' {
+		fields = fields[:4]
+	}
 	if len(fields) != 4 || fields[0] != "RCC" || len(fields[1]) > 13 || len(fields[2]) == 0 || len(fields[2]) > 13 || len(fields[3]) != 16 {
 		return CounterAnswer{}, false
 	}
