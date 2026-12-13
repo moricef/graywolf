@@ -1579,6 +1579,8 @@ func (a *App) wireHTTP(ctx context.Context) error {
 	if a.remoteActions != nil {
 		apiSrv.SetRemoteActions(a.remoteActions)
 	}
+	// Counter answers from iGates ("RCC ..."), see remoteactions/counter_sync.go.
+	apiSrv.StartCommandCounterSync(ctx)
 
 	// Construct the GitHub-update checker and install it on the webapi
 	// server so GET /api/updates/status can project its cached Snapshot.

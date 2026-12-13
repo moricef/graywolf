@@ -282,6 +282,11 @@ func (s *Server) sendRemoteCommand(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var channel uint32
+	if in.Channel != nil {
+		channel = *in.Channel
+	}
+	s.syncCounterFirst(r.Context(), svc, target, controller, channel)
 	envelope, counter, err := s.remoteActions.Commands().ReserveEnvelope(
 		r.Context(), target, controller, command,
 	)
