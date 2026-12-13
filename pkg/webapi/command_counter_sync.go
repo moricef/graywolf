@@ -79,7 +79,9 @@ func (s *Server) handleCounterAnswer(ctx context.Context, m *configstore.Message
 		}
 		return false
 	}
-	answer, err := s.remoteActions.Commands().AcceptCounterAnswer(ctx, m.FromCall, m.OurCall, m.Text, issued)
+	// The iGate signs for the controller it answers, with its SSID: the
+	// addressee (ToCall). OurCall of a received row holds the base call only.
+	answer, err := s.remoteActions.Commands().AcceptCounterAnswer(ctx, m.FromCall, m.ToCall, m.Text, issued)
 	if err != nil {
 		s.logger.Info("remote command counter answer ignored", "from", m.FromCall, "err", err)
 		return

@@ -54,7 +54,8 @@ func TestStaleCommandSentAgainOnceAfterCounterAnswer(t *testing.T) {
 		ID: 7, Direction: "out", OurCall: "F4MLV-2", PeerCall: "F4MLV-15", Text: stale, CreatedAt: time.Now().Add(-time.Minute), Channel: 1,
 	}}}
 	answer := func(nonce string) *configstore.Message {
-		return &configstore.Message{Direction: "in", FromCall: "F4MLV-15", OurCall: "F4MLV-2", ThreadKind: "dm", ThreadKey: "F4MLV-15",
+		// As stored for a received message: OurCall is the base call.
+		return &configstore.Message{Direction: "in", FromCall: "F4MLV-15", ToCall: "F4MLV-2", OurCall: "F4MLV", ThreadKind: "dm", ThreadKey: "F4MLV-15",
 			Text: testCounterAnswer(t, "F4MLV-2", "F4MLV-15", nonce, 500)}
 	}
 	ctx := context.Background()
