@@ -256,6 +256,7 @@ var schemaMigrations = []migration{
 	{version: 30, name: "kiss_serial_tnc_default", phase: postAutoMigrate, run: migrateKissSerialTncDefault},
 	{version: 31, name: "rxt_schema30_convergence", phase: postAutoMigrate, run: migrateRXTSchema30Convergence},
 	{version: 32, name: "remote_command_signed_target", phase: postAutoMigrate, run: migrateRemoteCommandSignedTarget},
+	{version: 33, name: "remote_command_key_counters", phase: postAutoMigrate, run: migrateRemoteCommandKeyCounters},
 }
 
 // runMigrations applies every pending migration in the given phase,

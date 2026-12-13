@@ -33,6 +33,13 @@ func newCommandCredentialStore(t *testing.T) *CommandCredentialStore {
 	)`).Error; err != nil {
 		t.Fatalf("schema: %v", err)
 	}
+	if err := db.Exec(`CREATE TABLE remote_command_key_counters (
+		key_hash TEXT PRIMARY KEY,
+		last_counter INTEGER NOT NULL DEFAULT 0,
+		updated_at DATETIME
+	)`).Error; err != nil {
+		t.Fatalf("schema: %v", err)
+	}
 	return NewCommandCredentialStore(db)
 }
 
@@ -273,5 +280,95 @@ func TestRemoteCommandEnvelopeLengthAndReservationRollback(t *testing.T) {
 	}
 	if _, err := BuildRemoteCommandEnvelope(publishedRemoteCommandSecret, "F4MLV-2", "F4MLV-15", ^uint64(0), strings.Repeat("A", 30)); err != ErrRemoteCommandTooLong {
 		t.Fatalf("max counter length: %v", err)
+	}
+}
+
+func reserveCounter(t *testing.T, store *CommandCredentialStore, target string) uint64 {
+	t.Helper()
+	_, counter, err := store.ReserveEnvelope(context.Background(), target, "F4MLV-2", "RXT=?")
+	if err != nil {
+		t.Fatalf("reserve %s: %v", target, err)
+	}
+	return counter
+}
+
+// A recreated entry, or one renamed to a new RF recipient, must continue the
+// key's counter: the iGate silently ignores counters it already accepted.
+func TestKeyCounterSurvivesRecreatedEntry(t *testing.T) {
+	ctx := context.Background()
+	store := newCommandCredentialStore(t)
+	first := &RemoteCommandCredential{Name: "old", TargetCall: "ONIONX", SignedTarget: "N7UV-5", SecretBase64URL: publishedRemoteCommandSecret}
+	if err := store.Create(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	for want := uint64(1); want <= 3; want++ {
+		if got := reserveCounter(t, store, "ONIONX"); got != want {
+			t.Fatalf("counter %d, want %d", got, want)
+		}
+	}
+	if err := store.Delete(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	second := &RemoteCommandCredential{Name: "new", TargetCall: "ONIONP", SignedTarget: "N7UV-5", SecretBase64URL: " " + publishedRemoteCommandSecret}
+	if err := store.Create(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if second.LastCounter != 3 {
+		t.Fatalf("recreated entry starts at %d, want 3", second.LastCounter)
+	}
+	if got := reserveCounter(t, store, "ONIONP"); got != 4 {
+		t.Fatalf("recreated entry signs %d, want 4", got)
+	}
+}
+
+// A spare board shares its key with the deployed board; both entries draw
+// from one increasing sequence.
+func TestKeyCounterSharedBetweenEntries(t *testing.T) {
+	ctx := context.Background()
+	store := newCommandCredentialStore(t)
+	for _, target := range []string{"SOMTNP", "SPARE"} {
+		if err := store.Create(ctx, &RemoteCommandCredential{Name: target, TargetCall: target, SignedTarget: "N7UV-2", SecretBase64URL: publishedRemoteCommandSecret}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := []uint64{reserveCounter(t, store, "SPARE"), reserveCounter(t, store, "SPARE"), reserveCounter(t, store, "SOMTNP"), reserveCounter(t, store, "SPARE")}
+	for i, want := range []uint64{1, 2, 3, 4} {
+		if got[i] != want {
+			t.Fatalf("sequence %v, want 1 2 3 4", got)
+		}
+	}
+}
+
+// Pasting the same key again keeps the counter; another key starts from its
+// own record, and returning to the first key resumes above its last value.
+func TestKeyCounterAcrossSecretReplacement(t *testing.T) {
+	ctx := context.Background()
+	store := newCommandCredentialStore(t)
+	other := strings.Repeat("B", 42) + "A"
+	row := &RemoteCommandCredential{Name: "board", TargetCall: "BALEST", SignedTarget: "F4MLV-16", SecretBase64URL: publishedRemoteCommandSecret}
+	if err := store.Create(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	reserveCounter(t, store, "BALEST")
+	reserveCounter(t, store, "BALEST")
+	if err := store.Update(ctx, row, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := reserveCounter(t, store, "BALEST"); got != 3 {
+		t.Fatalf("same key pasted again signs %d, want 3", got)
+	}
+	row.SecretBase64URL = other
+	if err := store.Update(ctx, row, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := reserveCounter(t, store, "BALEST"); got != 1 {
+		t.Fatalf("new key signs %d, want 1", got)
+	}
+	row.SecretBase64URL = publishedRemoteCommandSecret
+	if err := store.Update(ctx, row, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := reserveCounter(t, store, "BALEST"); got != 4 {
+		t.Fatalf("first key again signs %d, want 4", got)
 	}
 }

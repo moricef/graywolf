@@ -46,6 +46,50 @@ type RemoteCommandCredential struct {
 
 func (*RemoteCommandCredential) TableName() string { return "remote_command_credentials" }
 
+// RemoteCommandKeyCounter keeps the last counter signed with a key,
+// independently of the credential entries that use it. Deleting and
+// recreating an entry, renaming it, or pasting the same key again therefore
+// resumes above every counter already sent with that key, which the iGate's
+// replay window would otherwise silently ignore. KeyHash is the full SHA-256
+// of the decoded key, in lowercase hex; the key itself is not stored here.
+type RemoteCommandKeyCounter struct {
+	KeyHash     string `gorm:"primaryKey;size:64"`
+	LastCounter uint64 `gorm:"not null;default:0"`
+	UpdatedAt   time.Time
+}
+
+func (*RemoteCommandKeyCounter) TableName() string { return "remote_command_key_counters" }
+
+// RemoteCommandKeyHash returns the full SHA-256 of the decoded key, in
+// lowercase hex, or "" for an invalid key.
+func RemoteCommandKeyHash(secretBase64URL string) string {
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(secretBase64URL))
+	if err != nil || len(decoded) != remoteCommandSecretLen {
+		return ""
+	}
+	sum := sha256.Sum256(decoded)
+	return hex.EncodeToString(sum[:])
+}
+
+// keyCounter returns the last counter recorded for a key, 0 if none.
+func keyCounter(tx *gorm.DB, secret string) (uint64, error) {
+	var row RemoteCommandKeyCounter
+	err := tx.Where("key_hash = ?", RemoteCommandKeyHash(secret)).Limit(1).Find(&row).Error
+	return row.LastCounter, err
+}
+
+// recordKeyCounter raises the recorded counter of a key to at least value.
+func recordKeyCounter(tx *gorm.DB, secret string, value uint64, now time.Time) error {
+	hash := RemoteCommandKeyHash(secret)
+	if hash == "" {
+		return errors.New("remoteactions: invalid command key")
+	}
+	return tx.Exec(`INSERT INTO remote_command_key_counters (key_hash, last_counter, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(key_hash) DO UPDATE SET
+			last_counter = MAX(remote_command_key_counters.last_counter, excluded.last_counter),
+			updated_at = excluded.updated_at`, hash, value, now).Error
+}
+
 // KeyFingerprint identifies a 43-character key without revealing it: the
 // first 3 bytes of SHA-256 over the 32 decoded key bytes, as 6 lowercase hex
 // digits. The LoRa iGate WebUI shows the same value for its installed key, so
@@ -227,8 +271,14 @@ func (s *CommandCredentialStore) Create(ctx context.Context, row *RemoteCommandC
 	row.SignedTarget = signedTarget
 	row.SecretBase64URL = secret
 	row.KeyID = RemoteCommandKeyID
-	row.LastCounter = 0
-	return s.db.WithContext(ctx).Create(row).Error
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		counter, err := keyCounter(tx, secret)
+		if err != nil {
+			return err
+		}
+		row.LastCounter = counter
+		return tx.Create(row).Error
+	})
 }
 
 func (s *CommandCredentialStore) Update(ctx context.Context, row *RemoteCommandCredential, replaceSecret bool) error {
@@ -250,17 +300,37 @@ func (s *CommandCredentialStore) Update(ctx context.Context, row *RemoteCommandC
 			return err
 		}
 		values["secret_b64url"] = secret
-		values["last_counter"] = 0
 		values["last_used_at"] = nil
 	}
-	result := s.db.WithContext(ctx).Model(&RemoteCommandCredential{}).Where("id = ?", row.ID).Updates(values)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if replaceSecret {
+			var current RemoteCommandCredential
+			if err := tx.First(&current, row.ID).Error; err != nil {
+				return err
+			}
+			// Keep the outgoing key's counter on record, then resume the
+			// incoming key where it last stopped (0 for a new key).
+			if err := recordKeyCounter(tx, current.SecretBase64URL, current.LastCounter, time.Now().UTC()); err != nil {
+				return err
+			}
+			counter, err := keyCounter(tx, values["secret_b64url"].(string))
+			if err != nil {
+				return err
+			}
+			if values["secret_b64url"].(string) == current.SecretBase64URL {
+				counter = max(counter, current.LastCounter)
+			}
+			values["last_counter"] = counter
+		}
+		result := tx.Model(&RemoteCommandCredential{}).Where("id = ?", row.ID).Updates(values)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 }
 
 func normalizeSignedTarget(value, target string) (string, error) {
@@ -293,29 +363,31 @@ func (s *CommandCredentialStore) ReserveEnvelope(ctx context.Context, target, co
 	var envelope string
 	now := time.Now().UTC()
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&RemoteCommandCredential{}).
-			Where("target_call = ? AND last_counter < ?", target, uint64(math.MaxInt64)).
-			Updates(map[string]any{
-				"last_counter": gorm.Expr("last_counter + 1"),
-				"last_used_at": now,
-				"updated_at":   now,
-			})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			var count int64
-			if err := tx.Model(&RemoteCommandCredential{}).Where("target_call = ?", target).Count(&count).Error; err != nil {
-				return err
-			}
-			if count == 0 {
-				return gorm.ErrRecordNotFound
-			}
-			return errors.New("remote command counter exhausted")
-		}
 		if err := tx.Where("target_call = ?", target).First(&reserved).Error; err != nil {
 			return err
 		}
+		// Continue above every counter already signed with this key, even
+		// from an entry that was since deleted or replaced.
+		shared, err := keyCounter(tx, reserved.SecretBase64URL)
+		if err != nil {
+			return err
+		}
+		next := max(reserved.LastCounter, shared)
+		if next >= uint64(math.MaxInt64) {
+			return errors.New("remote command counter exhausted")
+		}
+		next++
+		if err := tx.Model(&RemoteCommandCredential{}).Where("id = ?", reserved.ID).Updates(map[string]any{
+			"last_counter": next,
+			"last_used_at": now,
+			"updated_at":   now,
+		}).Error; err != nil {
+			return err
+		}
+		if err := recordKeyCounter(tx, reserved.SecretBase64URL, next, now); err != nil {
+			return err
+		}
+		reserved.LastCounter = next
 		// Validate before committing the reservation: rejected input consumes no counter.
 		envelope, err = BuildRemoteCommandEnvelope(
 			reserved.SecretBase64URL, controller, reserved.SignedTarget, reserved.LastCounter, command,
