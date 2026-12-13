@@ -10,6 +10,9 @@
   let modalOpen = $state(false);
   let otaOpen = $state(false);
   let sending = $state('');
+  // Set when queueing takes long: Graywolf is first asking the station for
+  // its command counter (first command with this key).
+  let syncing = $state(false);
   let command = $state('');
   $effect(() => { target; command = ''; });
   const credential = $derived(remoteActionsStore.commandCredFor(target));
@@ -27,6 +30,7 @@
     if (!credential || sending) return;
     if (control.dangerous && !window.confirm(`Send ${control.command} to ${target}?`)) return;
     sending = control.command;
+    const syncTimer = setTimeout(() => { syncing = true; }, 2000);
     try {
       const body = { command: control.command };
       if (channel) body.channel = channel;
@@ -39,6 +43,8 @@
       refreshNow();
       toast(`${control.command} queued . counter ${data?.counter ?? '?'}`, 'success');
     } finally {
+      clearTimeout(syncTimer);
+      syncing = false;
       sending = '';
     }
   }
@@ -83,6 +89,7 @@
       <Button type="submit" variant="secondary" size="sm" disabled={!!sending || !command.trim()}>Send signed command</Button>
       <p id="rc-command-help" class="note">Enter the command only, without a prefix. The iGate must support it. Graywolf signs it with this target's key and identity.</p>
     </form>
+    {#if sending && syncing}<p role="status" class="note">Synchronising the command counter with {target} before signing (first command with this key, up to 20 s)…</p>{/if}
     <p class="note">Queued means Graywolf accepted the APRS message. It does not prove that the remote command was applied.</p>
   {/if}
 </section>

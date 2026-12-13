@@ -19,7 +19,7 @@ const (
 )
 
 // counterQueryTimeout bounds the wait for an answer to "?RCC"; tests shorten it.
-var counterQueryTimeout = 45 * time.Second
+var counterQueryTimeout = 20 * time.Second
 
 var staleResent sync.Map // outbound message ID -> struct{}: sent again once only
 
