@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { otaRequest, otaProgress, otaPhase, otaStartPath, otaImageDetails, generateRouteSecret, formatRelayChain, parseRelayChain, otaSpreadingFactors } from './radioOta.js';
+import { otaRequest, otaProgress, otaPhase, otaStartPath, otaImageDetails, generateRouteSecret, formatRelayChain, parseRelayChain, otaSpreadingFactors, manifestText, manifestVersionMax } from './radioOta.js';
 
 test('OTA requests time out instead of leaving a browser action busy forever', async () => {
  const original=globalThis.fetch;
@@ -151,4 +151,14 @@ test('relay chain text keeps order and on-air names', () => {
  assert.deepEqual(parseRelayChain(''),[]);
  assert.equal(formatRelayChain([{callsign:'F4MLV-11',recipient:'RELAYY'},{callsign:'F4MLV-12'}]),'F4MLV-11:RELAYY, F4MLV-12');
  assert.equal(formatRelayChain(null),'');
+});
+
+test('signed manifest options and status text', () => {
+  const base = '/radio-ota/GENATX';
+  assert.equal(new URL(otaStartPath(base,{expected_version:'new',unsigned:true}),'http://localhost').searchParams.get('unsigned'),'true');
+  assert.equal(new URL(otaStartPath(base,{expected_version:'new'}),'http://localhost').searchParams.has('unsigned'),false);
+  assert.equal(manifestVersionMax, 24);
+  assert.match(manifestText({signed_key_id:3, manifest_accepted:true}), /key 3\) verified/);
+  assert.match(manifestText({signed_key_id:3, manifest_unsupported:true}), /predates signed manifests/);
+  assert.equal(manifestText({}), 'Unsigned image');
 });

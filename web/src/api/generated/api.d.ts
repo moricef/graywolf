@@ -1722,6 +1722,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/radio-ota-signing-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the OTA signing key (public part) */
+        get: operations["getRadioOTASigningKey"];
+        put?: never;
+        /** Create the OTA signing key */
+        post: operations["generateRadioOTASigningKey"];
+        /** Remove the OTA signing key */
+        delete: operations["removeRadioOTASigningKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio-ota-signing-key/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export the OTA signing key backup (secret) */
+        get: operations["exportRadioOTASigningKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio-ota-signing-key/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore the OTA signing key from a backup */
+        post: operations["importRadioOTASigningKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/radio-ota/{target}": {
         parameters: {
             query?: never;
@@ -4048,6 +4101,16 @@ export interface components {
             running?: number;
             version?: string;
         };
+        "radioota.DepotInventory": {
+            available?: boolean;
+            slots?: components["schemas"]["radioota.DepotSlot"][];
+        };
+        "radioota.DepotSlot": {
+            board?: string;
+            complete?: boolean;
+            sha256?: string;
+            size?: number;
+        };
         "radioota.Hop": {
             callsign?: string;
             recipient?: string;
@@ -4058,11 +4121,14 @@ export interface components {
             can_pause?: boolean;
             chain?: components["schemas"]["radioota.Hop"][];
             controller_service_restored?: boolean;
+            depot?: components["schemas"]["radioota.DepotInventory"];
             engine?: string;
             error?: string;
             expected_version?: string;
             final?: components["schemas"]["radioota.BootProof"];
             id?: string;
+            manifest_accepted?: boolean;
+            manifest_unsupported?: boolean;
             options?: components["schemas"]["radioota.Options"];
             phase?: string;
             post_install_verified?: boolean;
@@ -4074,8 +4140,17 @@ export interface components {
             route_authenticated?: boolean;
             route_proof?: components["schemas"]["radioota.BootProof"];
             serve_from?: string;
+            serve_repairs?: number;
+            serve_report?: number;
+            serve_watching?: boolean;
             session_released?: boolean;
             sha256?: string;
+            /**
+             * @description SignedKeyID names the operator key of the manifest sent (0: unsigned).
+             *     ManifestAccepted: the station verified it. ManifestUnsupported: its
+             *     firmware predates signed manifests and received the image unsigned.
+             */
+            signed_key_id?: number;
             signed_target?: string;
             source?: string;
             started?: string;
@@ -4105,6 +4180,12 @@ export interface components {
              *     image and sends it to the target itself; Graywolf only authorises.
              */
             serve_from?: string;
+            /**
+             * @description Unsigned sends no manifest even when a signing key is installed: for
+             *     images built before signed manifests. A station that requires
+             *     signatures refuses such a transfer.
+             */
+            unsigned?: boolean;
         };
         "radioota.Profile": {
             bandwidth_hz?: number;
@@ -4132,6 +4213,20 @@ export interface components {
             target_normal?: components["schemas"]["radioota.Profile"];
             transfer?: components["schemas"]["radioota.Profile"];
             via?: string;
+        };
+        "radioota.SigningKey": {
+            created?: string;
+            format?: string;
+            key_id?: number;
+            public_key?: string;
+            seed?: string;
+        };
+        "radioota.SigningKeyInfo": {
+            created?: string;
+            fingerprint?: string;
+            key_id?: number;
+            present?: boolean;
+            public_key?: string;
         };
         "rfdx.ChannelStatistics": {
             channel?: number;
@@ -11048,6 +11143,138 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRadioOTASigningKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.SigningKeyInfo"];
+                };
+            };
+        };
+    };
+    generateRadioOTASigningKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description key_id 1-255 */
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.SigningKeyInfo"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeRadioOTASigningKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["radioota.SigningKeyInfo"];
+                };
+            };
+        };
+    };
+    exportRadioOTASigningKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.SigningKey"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    importRadioOTASigningKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.SigningKeyInfo"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
                 };
             };
         };

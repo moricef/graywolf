@@ -217,5 +217,8 @@ type protocolError struct {
 }
 
 func (e *protocolError) Error() string {
+	if text := manifestStatusText(e.Status); text != "" {
+		return fmt.Sprintf("OTA operation %d rejected: %s (status=%d)", e.Op, text, e.Status)
+	}
 	return fmt.Sprintf("OTA operation %d rejected: status=%d offset=%d", e.Op, e.Status, e.Offset)
 }

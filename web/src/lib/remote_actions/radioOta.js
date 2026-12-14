@@ -58,7 +58,7 @@ export function otaPhase(job) {
 
 export function otaStartPath(base, options) {
   const query = new URLSearchParams({expected_version: options.expected_version.trim()});
-  for (const name of ['replace_existing', 'require_offline', 'exercise_confirm_timeout']) {
+  for (const name of ['replace_existing', 'require_offline', 'exercise_confirm_timeout', 'unsigned']) {
     if (options[name]) query.set(name, 'true');
   }
   const server = (options.serve_from || '').trim().toUpperCase();
@@ -124,4 +124,30 @@ export function parseRelayChain(text) {
     const [callsign, recipient = ''] = item.split(':').map(part => part.trim());
     return recipient && recipient !== callsign ? {callsign, recipient} : {callsign};
   });
+}
+
+// Operator key that signs radio update manifests. The export is the only
+// copy of its secret outside Graywolf: it downloads as a file to keep offline.
+export async function otaSigningKeyExport() {
+  const headers = {};
+  const token = getBearerToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch('/api/radio-ota-signing-key/export', {credentials: 'same-origin', headers, cache: 'no-store'});
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    try { message = (await res.json())?.error || message; } catch { /* not JSON */ }
+    throw new Error(message);
+  }
+  return res.blob();
+}
+
+// A manifest holds at most 24 version characters; longer is refused, not cut.
+export const manifestVersionMax = 24;
+
+export function manifestText(job) {
+  if (!job) return '';
+  if (job.manifest_accepted) return `Signed manifest (key ${job.signed_key_id}) verified by the station`;
+  if (job.manifest_unsupported) return 'Station firmware predates signed manifests: image sent unsigned';
+  if (job.signed_key_id) return `Signed manifest (key ${job.signed_key_id}) not yet verified`;
+  return 'Unsigned image';
 }

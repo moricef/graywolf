@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -148,6 +149,114 @@ func (s *Server) registerRadioOTA(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/radio-ota/{target}/pause", s.pauseRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/restart-server", s.restartRadioOTAServer)
 	mux.HandleFunc("POST /api/radio-ota/{target}/route-key/reveal", s.revealRadioOTARouteKey)
+	mux.HandleFunc("GET /api/radio-ota-signing-key", s.getRadioOTASigningKey)
+	mux.HandleFunc("POST /api/radio-ota-signing-key", s.generateRadioOTASigningKey)
+	mux.HandleFunc("GET /api/radio-ota-signing-key/export", s.exportRadioOTASigningKey)
+	mux.HandleFunc("POST /api/radio-ota-signing-key/import", s.importRadioOTASigningKey)
+	mux.HandleFunc("DELETE /api/radio-ota-signing-key", s.removeRadioOTASigningKey)
+}
+
+// Operator key that signs radio update manifests. The seed leaves Graywolf
+// only through the export, which is the backup to keep offline.
+
+// @Summary Get the OTA signing key (public part)
+// @Tags radio-ota
+// @ID getRadioOTASigningKey
+// @Produce json
+// @Success 200 {object} radioota.SigningKeyInfo
+// @Security CookieAuth
+// @Router /radio-ota-signing-key [get]
+func (s *Server) getRadioOTASigningKey(w http.ResponseWriter, r *http.Request) {
+	info, err := s.ota().SigningKeyInfo()
+	if err != nil {
+		s.internalError(w, r, "read OTA signing key", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// @Summary Create the OTA signing key
+// @Tags radio-ota
+// @ID generateRadioOTASigningKey
+// @Accept json
+// @Produce json
+// @Param body body object true "key_id 1-255"
+// @Success 200 {object} radioota.SigningKeyInfo
+// @Failure 409 {object} webtypes.ErrorResponse
+// @Security CookieAuth
+// @Router /radio-ota-signing-key [post]
+func (s *Server) generateRadioOTASigningKey(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		KeyID int `json:"key_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil || body.KeyID < 1 || body.KeyID > 255 {
+		badRequest(w, "key_id must be 1-255")
+		return
+	}
+	info, err := s.ota().GenerateSigningKey(byte(body.KeyID))
+	if err != nil {
+		conflict(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// @Summary Export the OTA signing key backup (secret)
+// @Tags radio-ota
+// @ID exportRadioOTASigningKey
+// @Produce json
+// @Success 200 {object} radioota.SigningKey
+// @Failure 409 {object} webtypes.ErrorResponse
+// @Security CookieAuth
+// @Router /radio-ota-signing-key/export [get]
+func (s *Server) exportRadioOTASigningKey(w http.ResponseWriter, r *http.Request) {
+	b, err := s.ota().ExportSigningKey()
+	if err != nil {
+		conflict(w, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="graywolf-ota-signing-key.json"`)
+	w.WriteHeader(http.StatusOK)
+	w.Write(append(b, '\n'))
+}
+
+// @Summary Restore the OTA signing key from a backup
+// @Tags radio-ota
+// @ID importRadioOTASigningKey
+// @Accept json
+// @Produce json
+// @Success 200 {object} radioota.SigningKeyInfo
+// @Failure 400 {object} webtypes.ErrorResponse
+// @Security CookieAuth
+// @Router /radio-ota-signing-key/import [post]
+func (s *Server) importRadioOTASigningKey(w http.ResponseWriter, r *http.Request) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		badRequest(w, "key file too large")
+		return
+	}
+	info, err := s.ota().ImportSigningKey(b)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// @Summary Remove the OTA signing key
+// @Tags radio-ota
+// @ID removeRadioOTASigningKey
+// @Success 200 {object} radioota.SigningKeyInfo
+// @Security CookieAuth
+// @Router /radio-ota-signing-key [delete]
+func (s *Server) removeRadioOTASigningKey(w http.ResponseWriter, r *http.Request) {
+	if err := s.ota().RemoveSigningKey(); err != nil {
+		s.internalError(w, r, "remove OTA signing key", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, radioota.SigningKeyInfo{})
 }
 func (s *Server) otaTarget(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if !s.requireRemoteActions(w) {
@@ -335,7 +444,7 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 		}
 		opts.DepotSlot = slot
 	}
-	for name, dst := range map[string]*bool{"replace_existing": &opts.ReplaceExisting, "require_offline": &opts.RequireOffline, "exercise_confirm_timeout": &opts.ExerciseConfirmTimeout} {
+	for name, dst := range map[string]*bool{"replace_existing": &opts.ReplaceExisting, "require_offline": &opts.RequireOffline, "exercise_confirm_timeout": &opts.ExerciseConfirmTimeout, "unsigned": &opts.Unsigned} {
 		if values, present := r.URL.Query()[name]; present {
 			if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
 				badRequest(w, "invalid boolean option: "+name)

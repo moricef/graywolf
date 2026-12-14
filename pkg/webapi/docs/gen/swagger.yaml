@@ -2891,6 +2891,26 @@ definitions:
       version:
         type: string
     type: object
+  radioota.DepotInventory:
+    properties:
+      available:
+        type: boolean
+      slots:
+        items:
+          $ref: '#/definitions/radioota.DepotSlot'
+        type: array
+    type: object
+  radioota.DepotSlot:
+    properties:
+      board:
+        type: string
+      complete:
+        type: boolean
+      sha256:
+        type: string
+      size:
+        type: integer
+    type: object
   radioota.Hop:
     properties:
       callsign:
@@ -2912,6 +2932,8 @@ definitions:
         type: array
       controller_service_restored:
         type: boolean
+      depot:
+        $ref: '#/definitions/radioota.DepotInventory'
       engine:
         type: string
       error:
@@ -2922,6 +2944,10 @@ definitions:
         $ref: '#/definitions/radioota.BootProof'
       id:
         type: string
+      manifest_accepted:
+        type: boolean
+      manifest_unsupported:
+        type: boolean
       options:
         $ref: '#/definitions/radioota.Options'
       phase:
@@ -2946,10 +2972,22 @@ definitions:
         $ref: '#/definitions/radioota.BootProof'
       serve_from:
         type: string
+      serve_repairs:
+        type: integer
+      serve_report:
+        type: integer
+      serve_watching:
+        type: boolean
       session_released:
         type: boolean
       sha256:
         type: string
+      signed_key_id:
+        description: |-
+          SignedKeyID names the operator key of the manifest sent (0: unsigned).
+          ManifestAccepted: the station verified it. ManifestUnsupported: its
+          firmware predates signed manifests and received the image unsigned.
+        type: integer
       signed_target:
         type: string
       source:
@@ -2996,6 +3034,12 @@ definitions:
           ServeFrom names, as heard on the air, a station that runs this exact
           image and sends it to the target itself; Graywolf only authorises.
         type: string
+      unsigned:
+        description: |-
+          Unsigned sends no manifest even when a signing key is installed: for
+          images built before signed manifests. A station that requires
+          signatures refuses such a transfer.
+        type: boolean
     type: object
   radioota.Profile:
     properties:
@@ -3042,6 +3086,32 @@ definitions:
       transfer:
         $ref: '#/definitions/radioota.Profile'
       via:
+        type: string
+    type: object
+  radioota.SigningKey:
+    properties:
+      created:
+        type: string
+      format:
+        type: string
+      key_id:
+        type: integer
+      public_key:
+        type: string
+      seed:
+        type: string
+    type: object
+  radioota.SigningKeyInfo:
+    properties:
+      created:
+        type: string
+      fingerprint:
+        type: string
+      key_id:
+        type: integer
+      present:
+        type: boolean
+      public_key:
         type: string
     type: object
   rfdx.ChannelStatistics:
@@ -8468,6 +8538,100 @@ paths:
       summary: Test rigctld connection
       tags:
         - ptt
+  /radio-ota-signing-key:
+    delete:
+      operationId: removeRadioOTASigningKey
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+      security:
+        - CookieAuth: []
+      summary: Remove the OTA signing key
+      tags:
+        - radio-ota
+    get:
+      operationId: getRadioOTASigningKey
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+      security:
+        - CookieAuth: []
+      summary: Get the OTA signing key (public part)
+      tags:
+        - radio-ota
+    post:
+      consumes:
+        - application/json
+      operationId: generateRadioOTASigningKey
+      parameters:
+        - description: key_id 1-255
+          in: body
+          name: body
+          required: true
+          schema:
+            type: object
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Create the OTA signing key
+      tags:
+        - radio-ota
+  /radio-ota-signing-key/export:
+    get:
+      operationId: exportRadioOTASigningKey
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKey'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Export the OTA signing key backup (secret)
+      tags:
+        - radio-ota
+  /radio-ota-signing-key/import:
+    post:
+      consumes:
+        - application/json
+      operationId: importRadioOTASigningKey
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Restore the OTA signing key from a backup
+      tags:
+        - radio-ota
   /radio-ota/{target}:
     get:
       operationId: getRadioOTA

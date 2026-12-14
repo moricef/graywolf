@@ -3,7 +3,7 @@
   import { untrack, tick } from 'svelte';
   import { rememberOtaDraft, otaDraft, discardOtaDraft, frequencyHz } from '../../../lib/remote_actions/radioOtaDrafts.js';
   import { Button, Input, Modal, Icon } from '@chrissnell/chonky-ui';
-  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain } from '../../../lib/remote_actions/radioOta.js';
+  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
   let { open = $bindable(false), target, credential } = $props();
   // A prop getter can depend on the whole parent conversation object. Buffer
   // primitive identity/open values so replacing that object for an incoming
@@ -17,7 +17,11 @@
   let pendingAction = $state('');
   let showRouteKey = $state(false), routeKeyNotice = $state('');
   let controller = $state(''), signedTarget = $state(''), imageDetails = $state(null);
-  let options = $state({expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false});
+  let options = $state({expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false});
+  // Operator signing key (public part); the seed stays in Graywolf and its export.
+  let signing = $state(null), signingId = $state('1'), signingNotice = $state(''), keyImport = $state(null);
+  const signs = $derived(!!signing?.present && !options.unsigned);
+  const versionTooLong = $derived(signs && options.expected_version.trim().length > manifestVersionMax);
   let frequencies = $state({normal:'',transfer:'',target_normal:''});
   let generation = 0;
   let sessionController;
@@ -50,6 +54,7 @@
           transfer: data.settings.transfer.frequency_hz ? data.settings.transfer : emptyProfile() };
         frequencies = {normal: cfg.normal.frequency_hz ? String(cfg.normal.frequency_hz / 1000000) : '', transfer: cfg.transfer.frequency_hz ? String(cfg.transfer.frequency_hz / 1000000) : '',target_normal:cfg.target_normal?.frequency_hz ? String(cfg.target_normal.frequency_hz / 1000000):''};
         editing = !cfg.bridge; loaded = true;
+        loadSigningKey();
       }
     } catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
     finally { if (isCurrent(destination, requestGeneration)) refreshing = false; }
@@ -67,7 +72,8 @@
       showRouteKey = false; routeKeyNotice = '';
       loaded = false; cfg = null; job = null; firmware = null; imageDetails = null; err = '';
       busy = false; pendingAction = ''; ready = false; engineError = '';
-      options = {expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false};
+      options = {expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false};
+      signingNotice = '';
       const draft = otaDraft(destination);
       if (draft) { cfg = { ...draft.settings, relay_recipient: draft.settings.relay_recipient || '', relay_name: draft.settings.relay_name ?? relayName(draft.settings) }; frequencies = draft.frequencies; editing = true; loaded = true; }
       refresh(destination, !draft, requestGeneration);
@@ -173,11 +179,51 @@
     catch(e){if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err=e.message;}
     finally{if (isCurrent(destination, requestGeneration)) { busy=false; pendingAction=''; }}
   }
+  async function loadSigningKey() {
+    try { signing = await otaRequest('/radio-ota-signing-key', {signal:sessionController?.signal}); }
+    catch (e) { if (e.name !== 'AbortError') signingNotice = e.message; }
+  }
+  async function createSigningKey() {
+    const id = Number(signingId);
+    if (!Number.isInteger(id) || id < 1 || id > 255) { signingNotice = 'Key id must be 1–255.'; return; }
+    if (!window.confirm(`Create signing key ${id}? Export its backup at once: without it, a lost key means visiting every station that trusts it.`)) return;
+    try { signing = await otaRequest('/radio-ota-signing-key', {method:'POST', body:{key_id:id}}); signingNotice = 'Key created. Export the backup now and keep it offline.'; }
+    catch (e) { signingNotice = e.message; }
+  }
+  async function exportSigningKey() {
+    try {
+      const blob = await otaSigningKeyExport();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = 'graywolf-ota-signing-key.json';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      signingNotice = 'Backup downloaded. It contains the secret key: keep it offline, never on a station.';
+    } catch (e) { signingNotice = e.message; }
+  }
+  async function importSigningKey() {
+    const file = keyImport?.files?.[0];
+    if (!file) return;
+    try {
+      signing = await otaRequest('/radio-ota-signing-key/import', {method:'POST', body:file, binary:true});
+      signingNotice = 'Signing key restored.';
+    } catch (e) { signingNotice = e.message; }
+    finally { keyImport.value = ''; }
+  }
+  async function removeSigningKey() {
+    if (!window.confirm(`Remove signing key ${signing?.key_id} from Graywolf? Without its backup, the stations that trust it can only be updated after a local key change.`)) return;
+    try { signing = await otaRequest('/radio-ota-signing-key', {method:'DELETE'}); signingNotice = 'Signing key removed from Graywolf.'; }
+    catch (e) { signingNotice = e.message; }
+  }
+  async function copyPublicKey() {
+    try { await navigator.clipboard.writeText(signing.public_key); signingNotice = 'Public key copied. Paste it on the station with key id ' + signing.key_id + '.'; }
+    catch { signingNotice = 'Copy failed: select the public key and copy it.'; }
+  }
   async function start() {
-    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
+    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready || versionTooLong) return;
     const mode = options.exercise_confirm_timeout ? 'VALIDATION: withhold confirmation for 190 seconds, observe automatic rollback, reactivate and confirm.' : 'Activate and immediately confirm the new firmware.';
     const replacement = options.replace_existing ? 'Discard the inactive candidate and its resume point first.' : 'Keep the existing resume point.';
-    if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; uncompressed image.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${options.depot_slot ? `Kept in depot slot ${options.depot_slot}, not installed.` : 'Installed and activated.'}\n${options.serve_from.trim() ? `Image sent by ${options.serve_from.trim().toUpperCase()}, which must already run it.` : 'Image sent by this controller.'}\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}`)) return;
+    if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; uncompressed image.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${options.depot_slot ? `Kept in depot slot ${options.depot_slot}, not installed.` : 'Installed and activated.'}\n${options.serve_from.trim() ? `Image sent by ${options.serve_from.trim().toUpperCase()}, which must already run it.` : 'Image sent by this controller.'}\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}\n${signs ? `Signed manifest with key ${signing.key_id} (fingerprint ${signing.fingerprint}).` : 'No signed manifest: refused by a station that requires signatures.'}`)) return;
     busy = true; err = '';
     pendingAction = 'Sending update request to Graywolf…';
     const destination = target, requestGeneration = generation;
@@ -324,11 +370,38 @@
           {/if}
           <p>Application image (*-app.bin) for {options.depot_slot && options.image_board ? otaBoard(options.image_board)?.label : otaBoard(cfg.target_board)?.label || 'the selected board'}, not a merged *-full.bin.</p>
           {#if imageDetails}<p>Image descriptor: {imageDetails.descriptor} · {imageDetails.size} bytes · 128-byte blocks · uncompressed</p><p class="hash">SHA-256: {imageDetails.sha256 || 'calculated by Graywolf after upload (browser has no WebCrypto)'}</p>{/if}
+          <details class="signing">
+            <summary>Operator signing key {signing?.present ? `· key ${signing.key_id} · fingerprint ${signing.fingerprint}` : '· none'}</summary>
+            {#if signing?.present}
+              <p>Images are signed with key {signing.key_id}, created {signing.created}. Install this public key and key id on each station (WebUI or USB console), and compare the fingerprint {signing.fingerprint}.</p>
+              <input type="text" readonly value={signing.public_key} aria-label="Signing public key" />
+              <div class="row">
+                <Button variant="secondary" onclick={copyPublicKey}>Copy public key</Button>
+                <Button variant="secondary" onclick={exportSigningKey}>Export backup</Button>
+                <Button variant="secondary" onclick={removeSigningKey}>Remove from Graywolf</Button>
+              </div>
+            {:else}
+              <p>No signing key: images are sent without a signed manifest. Create a key, export its backup at once, then install the public key on the stations.</p>
+              <label for="ota-signing-id">Key id</label>
+              <input id="ota-signing-id" type="number" min="1" max="255" bind:value={signingId} />
+              <div class="row">
+                <Button variant="secondary" onclick={createSigningKey}>Create signing key</Button>
+              </div>
+              <label for="ota-signing-import">Restore a backup</label>
+              <input id="ota-signing-import" type="file" accept="application/json,.json" bind:this={keyImport} onchange={importSigningKey} />
+            {/if}
+            {#if signingNotice}<p role="status">{signingNotice}</p>{/if}
+          </details>
           <fieldset disabled={running || busy}>
             <legend>This update only</legend>
             <label for="ota-expected-version">Expected firmware version</label>
             <input id="ota-expected-version" type="text" maxlength="40" bind:value={options.expected_version} placeholder="Version reported by the candidate, e.g. 4.0.2RXT-OTA2.2" required />
             <p>As reported by the new firmware after reboot (file name without .bin).</p>
+            {#if versionTooLong}<p role="alert">A signed manifest holds at most {manifestVersionMax} characters: shorten the version or send unsigned.</p>{/if}
+            {#if signing?.present}
+              <label><input type="checkbox" bind:checked={options.unsigned} /> Send unsigned (image built before signed manifests)</label>
+              <details class="help"><summary>?</summary><p>Graywolf signs every image with key {signing.key_id} unless this is ticked. A station that requires signatures refuses an unsigned image; older firmware ignores the signature.</p></details>
+            {/if}
             <label for="ota-serve-from">Served by (optional, as named on the air)</label>
             <Input id="ota-serve-from" bind:value={options.serve_from} maxlength={9} placeholder="FLGSTF" />
             <details class="help"><summary>?</summary><p>A station that runs this exact image, or keeps it in its image depot, and hears the target directly sends it instead of Graywolf. Graywolf still authorises, follows and activates. The station needs a control key in Graywolf. Not through a relay route.</p></details>
@@ -365,6 +438,7 @@
               <p>Last signed report #{job.serve_report} from {job.serve_from} · {job.serve_repairs || 0} retransmitted blocks</p>
             {/if}
             <p>Target board: {otaBoard(job.target_board)?.label || 'not recorded'}</p>
+            <p>{manifestText(job)}</p>
             <p>Attempt: {job.options?.preflight_only ? 'route check only' : job.options?.exercise_confirm_timeout ? 'rollback validation' : 'normal'} · {job.block_size || 128}-byte blocks · expected {job.expected_version || 'not recorded'}</p>
             {#if job.roles_changed?.length}<p>Route roles saved on: {job.roles_changed.join(', ')}. These changes remain in the devices.</p>{/if}
             {#if job.route_proof}<p>Authenticated initial firmware: {job.route_proof.version} · active 0x{job.route_proof.running.toString(16)} · boot 0x{job.route_proof.boot.toString(16)}</p>{/if}
@@ -375,7 +449,7 @@
           {#if busy && pendingAction}<p role="status">{pendingAction}</p>{/if}
           <div class="buttons">
             <Button variant="secondary" onclick={checkPreparation} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
-            <Button onclick={start} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Update firmware</Button>
+            <Button onclick={start} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>Update firmware</Button>
             {#if running}<Button variant="secondary" onclick={pause} disabled={!job.can_pause || busy}>Pause</Button>{/if}
             {#if running && job.serve_from}<Button variant="secondary" onclick={restartServer} disabled={busy}>Restart serving station</Button>{/if}
           </div>

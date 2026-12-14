@@ -7335,6 +7335,159 @@
                 }
             }
         },
+        "/radio-ota-signing-key": {
+            "get": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Get the OTA signing key (public part)",
+                "operationId": "getRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Create the OTA signing key",
+                "operationId": "generateRadioOTASigningKey",
+                "parameters": [
+                    {
+                        "description": "key_id 1-255",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Remove the OTA signing key",
+                "operationId": "removeRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota-signing-key/export": {
+            "get": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Export the OTA signing key backup (secret)",
+                "operationId": "exportRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKey"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota-signing-key/import": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Restore the OTA signing key from a backup",
+                "operationId": "importRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/radio-ota/{target}": {
             "get": {
                 "security": [
@@ -13014,6 +13167,37 @@
                 }
             }
         },
+        "radioota.DepotInventory": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "slots": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.DepotSlot"
+                    }
+                }
+            }
+        },
+        "radioota.DepotSlot": {
+            "type": "object",
+            "properties": {
+                "board": {
+                    "type": "string"
+                },
+                "complete": {
+                    "type": "boolean"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
         "radioota.Hop": {
             "type": "object",
             "properties": {
@@ -13046,6 +13230,9 @@
                 "controller_service_restored": {
                     "type": "boolean"
                 },
+                "depot": {
+                    "$ref": "#/definitions/radioota.DepotInventory"
+                },
                 "engine": {
                     "type": "string"
                 },
@@ -13060,6 +13247,12 @@
                 },
                 "id": {
                     "type": "string"
+                },
+                "manifest_accepted": {
+                    "type": "boolean"
+                },
+                "manifest_unsupported": {
+                    "type": "boolean"
                 },
                 "options": {
                     "$ref": "#/definitions/radioota.Options"
@@ -13097,11 +13290,24 @@
                 "serve_from": {
                     "type": "string"
                 },
+                "serve_repairs": {
+                    "type": "integer"
+                },
+                "serve_report": {
+                    "type": "integer"
+                },
+                "serve_watching": {
+                    "type": "boolean"
+                },
                 "session_released": {
                     "type": "boolean"
                 },
                 "sha256": {
                     "type": "string"
+                },
+                "signed_key_id": {
+                    "description": "SignedKeyID names the operator key of the manifest sent (0: unsigned).\nManifestAccepted: the station verified it. ManifestUnsupported: its\nfirmware predates signed manifests and received the image unsigned.",
+                    "type": "integer"
                 },
                 "signed_target": {
                     "type": "string"
@@ -13163,6 +13369,10 @@
                 "serve_from": {
                     "description": "ServeFrom names, as heard on the air, a station that runs this exact\nimage and sends it to the target itself; Graywolf only authorises.",
                     "type": "string"
+                },
+                "unsigned": {
+                    "description": "Unsigned sends no manifest even when a signing key is installed: for\nimages built before signed manifests. A station that requires\nsignatures refuses such a transfer.",
+                    "type": "boolean"
                 }
             }
         },
@@ -13229,6 +13439,46 @@
                     "$ref": "#/definitions/radioota.Profile"
                 },
                 "via": {
+                    "type": "string"
+                }
+            }
+        },
+        "radioota.SigningKey": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "type": "string"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "key_id": {
+                    "type": "integer"
+                },
+                "public_key": {
+                    "type": "string"
+                },
+                "seed": {
+                    "type": "string"
+                }
+            }
+        },
+        "radioota.SigningKeyInfo": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "type": "string"
+                },
+                "fingerprint": {
+                    "type": "string"
+                },
+                "key_id": {
+                    "type": "integer"
+                },
+                "present": {
+                    "type": "boolean"
+                },
+                "public_key": {
                     "type": "string"
                 }
             }

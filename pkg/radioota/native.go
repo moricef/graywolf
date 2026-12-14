@@ -56,6 +56,31 @@ type nativeEngine struct {
 	// Depot slot (0 or 1) receiving the image without installing it, or -1.
 	depotSlot    int
 	discardDepot bool
+	// Operator-signed manifest sent before each WINDOW_START, or nil.
+	signedManifest []byte
+}
+
+// sendSignedManifest precedes WINDOW_START, including after a link recovery:
+// the station forgets a verified manifest when a new session is armed. A
+// station whose firmware predates signed manifests does not echo the probe
+// value; the image then goes unsigned, as before, and the event says so.
+func (e *nativeEngine) sendSignedManifest() error {
+	if e.signedManifest == nil {
+		return nil
+	}
+	probe, err := e.request(opStatus, signedManifestV1, nil, 0, 8)
+	if err != nil {
+		return err
+	}
+	if probe.Written != signedManifestV1 {
+		e.emit("manifest_unsupported", map[string]any{"message": "The station firmware predates signed manifests; the image is sent unsigned"})
+		return nil
+	}
+	if _, err = e.request(opManifest, 0, e.signedManifest, 0, 8); err != nil {
+		return fmt.Errorf("signed manifest refused: %w", err)
+	}
+	e.emit("manifest_accepted", map[string]any{"key_id": e.signedManifest[1]})
+	return nil
 }
 
 func (e *nativeEngine) emit(name string, fields map[string]any) { e.event(name, fields) }
@@ -357,6 +382,9 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	binary.BigEndian.PutUint32(manifest[:4], uint32(len(image)))
 	copy(manifest[4:36], sha[:])
 	binary.BigEndian.PutUint32(manifest[36:], e.boardID)
+	if err := e.sendSignedManifest(); err != nil {
+		return radioReply{}, err
+	}
 	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
 	if err != nil {
 		return radioReply{}, err
@@ -421,6 +449,9 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 			}
 			e.emit("link_lost", map[string]any{"durable": position, "recovery": recoveries})
 			if err = e.recover(); err != nil {
+				return radioReply{}, err
+			}
+			if err = e.sendSignedManifest(); err != nil {
 				return radioReply{}, err
 			}
 			restored, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
@@ -771,7 +802,8 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	fs.SetOutput(io.Discard)
 	var port, source, target, keyFile, routeFile, relayKeyFile, relay, counter, imagePath, logPath, pause, profilesPath, boardText string
 	fs.StringVar(&relayKeyFile, "relay-key-file", "", "")
-	var serveFrom, serveAddress, serveKeyFile string
+	var serveFrom, serveAddress, serveKeyFile, manifestPath string
+	fs.StringVar(&manifestPath, "manifest", "", "")
 	depotSlot := -1
 	fs.IntVar(&depotSlot, "depot-slot", -1, "")
 	fs.StringVar(&serveFrom, "serve-from", "", "")
@@ -893,6 +925,19 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	if len(image) < 256 || len(image) > MaxImage {
 		return errors.New("invalid firmware size")
 	}
+	var signed []byte
+	if manifestPath != "" {
+		if signed, err = os.ReadFile(manifestPath); err != nil {
+			return err
+		}
+		m, err := ParseManifest(signed)
+		if err != nil {
+			return fmt.Errorf("signed manifest: %w", err)
+		}
+		if m.Board != uint32(board) || m.Size != uint32(len(image)) || m.SHA256 != sha256.Sum256(image) {
+			return errors.New("the signed manifest does not describe the selected image and board")
+		}
+	}
 	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
@@ -933,6 +978,7 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 		return errors.New("depot slot must be 1 or 2")
 	}
 	e.depotSlot, e.discardDepot = depotSlot, depotSlot >= 0 && opts.ReplaceExisting
+	e.signedManifest = signed
 	defer func() {
 		closeErr := e.close()
 		retErr = errors.Join(retErr, closeErr)
@@ -1016,6 +1062,9 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	capability, err := server.request(opStatus, serveReportsV1, nil, 0, 8)
 	if err != nil {
 		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
+	}
+	if err = e.sendSignedManifest(); err != nil {
+		return radioReply{}, err
 	}
 	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
 	if err != nil {

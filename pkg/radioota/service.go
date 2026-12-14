@@ -194,6 +194,10 @@ type Options struct {
 	// ImageBoard is the board the image is built for, when it is not the station's.
 	DepotSlot  int    `json:"depot_slot,omitempty"`
 	ImageBoard string `json:"image_board,omitempty"`
+	// Unsigned sends no manifest even when a signing key is installed: for
+	// images built before signed manifests. A station that requires
+	// signatures refuses such a transfer.
+	Unsigned bool `json:"unsigned,omitempty"`
 }
 
 func (o Options) Validate() error {
@@ -220,6 +224,12 @@ type BootProof struct {
 type Runner func(args []string, output io.Writer) error
 
 type Job struct {
+	// SignedKeyID names the operator key of the manifest sent (0: unsigned).
+	// ManifestAccepted: the station verified it. ManifestUnsupported: its
+	// firmware predates signed manifests and received the image unsigned.
+	SignedKeyID               byte            `json:"signed_key_id,omitempty"`
+	ManifestAccepted          bool            `json:"manifest_accepted,omitempty"`
+	ManifestUnsupported       bool            `json:"manifest_unsupported,omitempty"`
 	ServeWatching             bool            `json:"serve_watching,omitempty"`
 	ServeReport               uint32          `json:"serve_report,omitempty"`
 	ServeRepairs              uint32          `json:"serve_repairs,omitempty"`
@@ -649,8 +659,24 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 			args = append(args, "--relay-key-file", filepath.Join(dir, "relay.key"))
 		}
 	}
+	var manifestKey byte
+	if !opts.Unsigned {
+		signed, err := s.signImage(image, board.ID, opts.ExpectedVersion)
+		if err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
+		if signed != nil {
+			if e = write(filepath.Join(dir, "manifest.bin"), signed); e != nil {
+				os.RemoveAll(dir)
+				return nil, e
+			}
+			args = append(args, "--manifest", filepath.Join(dir, "manifest.bin"))
+			manifestKey = signed[1]
+		}
+	}
 	sum := sha256.Sum256(image)
-	j := &Job{ServeFrom: opts.ServeFrom, Relay: cfg.Via, RelayRecipient: cfg.RelayRecipient, Chain: cfg.Chain, Engine: "native-go", BoardID: board.ID, TargetBoard: cfg.TargetBoard, Source: source, SignedTarget: signedTarget, ExpectedVersion: opts.ExpectedVersion, BlockSize: 128, Options: opts, ID: id, Target: target, State: "running", Phase: "connecting", Total: len(image), SHA256: hex.EncodeToString(sum[:]), CanPause: true, Started: time.Now().UTC(), dir: dir}
+	j := &Job{SignedKeyID: manifestKey, ServeFrom: opts.ServeFrom, Relay: cfg.Via, RelayRecipient: cfg.RelayRecipient, Chain: cfg.Chain, Engine: "native-go", BoardID: board.ID, TargetBoard: cfg.TargetBoard, Source: source, SignedTarget: signedTarget, ExpectedVersion: opts.ExpectedVersion, BlockSize: 128, Options: opts, ID: id, Target: target, State: "running", Phase: "connecting", Total: len(image), SHA256: hex.EncodeToString(sum[:]), CanPause: true, Started: time.Now().UTC(), dir: dir}
 	s.jobs[target] = j
 	s.active = id
 	if e = s.persist(j); e != nil {
@@ -663,6 +689,23 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	copy := *j
 	return &copy, nil
 }
+
+// signImage returns nil without a signing key. With a key, the image must
+// carry the board marker of the selected board before it is signed.
+func (s *Service) signImage(image []byte, board uint32, version string) ([]byte, error) {
+	if _, ok, err := s.signingKey(); err != nil || !ok {
+		return nil, err
+	}
+	marked, err := ImageBoard(image)
+	if err != nil {
+		return nil, fmt.Errorf("%w; choose \"Send unsigned\" only for a station that does not require signatures", err)
+	}
+	if marked != board {
+		return nil, fmt.Errorf("the image is built for %s, not for the selected %s", boardName(marked), boardName(board))
+	}
+	return s.signedManifest(image, board, version, time.Now())
+}
+
 func (s *Service) persist(j *Job) error {
 	b, e := json.Marshal(j)
 	if e != nil {
@@ -753,7 +796,14 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "serving station") ||
 				strings.HasPrefix(first, "target refused the serv") || strings.HasPrefix(first, "neither the target") {
 				j.Error = first + "."
+			} else if text := manifestRefusal(first); text != "" {
+				// Signed-manifest refusals name their cause: show it.
+				j.Error = text
 			}
+		case "manifest_accepted":
+			j.ManifestAccepted = true
+		case "manifest_unsupported":
+			j.ManifestUnsupported = true
 		case "serve_watching":
 			j.Phase = "sending"
 			j.Written = event.Written

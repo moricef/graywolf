@@ -310,6 +310,26 @@ ACK advancing the durable position resumes WATCH if pages remain. Sequence
 and repair counters survive that switch. A terminal report still requires
 authenticated WINDOW_FINISH from the target before activation.
 
+**Operator-signed manifest** (`pkg/radioota/manifest.go`). With an OTA
+signing key in `radio-ota/ota-signing-key.json` (0600), every attempt sends a
+168-byte Ed25519 manifest (op 43) before each WINDOW_START, link recoveries
+included: format, key id, board, final image size and SHA-256, base SHA-256
+(zero; delta packages are refused), issue time, version (at most 24 ASCII
+characters, refused rather than cut) and the signature of
+`LORA-APRS-OTA-MANIFEST-v1` followed by bytes 0-103. Before signing, the image
+must carry exactly one `LORA-APRS-OTA-BOARD:` marker naming the selected board
+(Heltec V3 and QRP Labs share the ESP32-S3 header). A manifest already issued
+for the same board, image, version and key is reused byte for byte from
+`radio-ota/manifests/`, so an interrupted transfer resumes against the copy the
+station kept. A station signals support in GET_STATUS (offset and written both
+0x534D4601); older firmware receives the image unsigned and the job records
+`manifest_unsupported`. Option `unsigned` sends no manifest. Station refusals
+6-11 (signature, key, required, mismatch, unsupported, board) reach the job
+error as text. The key is created, exported (the only backup of its secret),
+restored and removed from the OTA window; an existing key is never replaced.
+Stations hold two public keys and the `required` policy in NVS, set only from
+their WebUI or USB console (`OTASIGNKEY`, `OTASIGNREQUIRE`, `OTASIGN?`).
+
 Options `replace_existing`, `require_offline`, `exercise_confirm_timeout` are
 per-attempt and default false; `expected_version` is required. Replacement
 explicitly destroys the inactive candidate checkpoint. Normal mode confirms

@@ -68,6 +68,13 @@ type fakeOTA struct {
 	pauseFile                  string
 	depot                      int // selected depot slot + 1, 0 for the application slot
 	depotBoard                 uint32
+	// Signed manifests: capability, refusal status, manifests received, and
+	// for each WINDOW_START whether a verified manifest preceded it.
+	signing         bool
+	manifestStatus  byte
+	signedManifests [][]byte
+	manifestReady   bool
+	startsSigned    []bool
 }
 
 func newFakeOTA(board uint32) *fakeOTA {
@@ -217,6 +224,7 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return len(b), nil
 			}
 			first := p.lastCounter == 0
+			p.manifestReady = false // a new session forgets the verified manifest
 			p.lastCounter = offset
 			p.nonce[0]++
 			p.nonce[7] = 99
@@ -250,7 +258,27 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 		case 5:
 			p.committed = 0
 			p.mask = 0
+		case opStatus:
+			if offset == signedManifestV1 && p.signing {
+				saved := p.committed
+				p.committed = signedManifestV1
+				p.reply(op, 0, offset, nil)
+				p.committed = saved
+				return len(b), nil
+			}
+		case opManifest:
+			p.signedManifests = append(p.signedManifests, append([]byte{}, payload...))
+			if !p.signing {
+				p.reply(op, 1, offset, nil)
+				return len(b), nil
+			}
+			if p.manifestStatus != 0 {
+				p.reply(op, p.manifestStatus, offset, nil)
+				return len(b), nil
+			}
+			p.manifestReady = true
 		case 15:
+			p.startsSigned = append(p.startsSigned, p.manifestReady)
 			p.manifestCount++
 			if p.depot != 0 {
 				p.depotBoard = binary.BigEndian.Uint32(payload[36:40])
@@ -535,5 +563,70 @@ func TestNativeBridgeRecoversPreviousTransferBaud(t *testing.T) {
 	}
 	if p.clock.Now().Sub(time.Unix(1800000000, 0)) < 15*time.Second {
 		t.Fatal("initial baud timeout was not exercised")
+	}
+}
+
+func TestNativeSignedManifest(t *testing.T) {
+	key, _ := vectorManifest(t)
+	for _, mode := range []string{"signed", "old-firmware", "refused", "recovery", "other-image"} {
+		t.Run(mode, func(t *testing.T) {
+			p := newFakeOTA(0x484c5633)
+			p.image = bytes.Repeat([]byte{0x5a}, 8500)
+			p.image[0] = 0xe9
+			p.signing = mode != "old-firmware"
+			if mode == "refused" {
+				p.manifestStatus = 7
+			}
+			if mode == "recovery" {
+				p.fault, p.relay = "query-timeout", "F4MLV-10"
+			}
+			m := Manifest{KeyID: 7, Board: p.board, Size: uint32(len(p.image)), SHA256: sha256.Sum256(p.image), Version: "new"}
+			if mode == "other-image" {
+				m.SHA256[0] ^= 1
+			}
+			signed, err := SignManifest(m, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "manifest.bin")
+			if err = os.WriteFile(path, signed, 0600); err != nil {
+				t.Fatal(err)
+			}
+			args := append(nativeArgs(t, p), "--manifest", path)
+			var out bytes.Buffer
+			err = runNative(args, &out, func(string) (otaPort, error) { return p, nil }, p.clock)
+			switch mode {
+			case "signed", "recovery":
+				if err != nil {
+					t.Fatal(err, out.String())
+				}
+				if len(p.startsSigned) == 0 || len(p.signedManifests) != len(p.startsSigned) {
+					t.Fatalf("%d manifests for %d WINDOW_START", len(p.signedManifests), len(p.startsSigned))
+				}
+				for i, ok := range p.startsSigned {
+					if !ok || !bytes.Equal(p.signedManifests[i], signed) {
+						t.Fatalf("WINDOW_START %d without the same verified manifest", i)
+					}
+				}
+				if !strings.Contains(out.String(), "manifest_accepted") || !bytes.Equal(p.received, p.image) {
+					t.Fatal("signed transfer incomplete", out.String())
+				}
+				if mode == "recovery" && (!strings.Contains(out.String(), "link_recovered") || len(p.startsSigned) < 2) {
+					t.Fatal("recovery not exercised with a resent manifest")
+				}
+			case "old-firmware":
+				if err != nil || len(p.signedManifests) != 0 || !strings.Contains(out.String(), "manifest_unsupported") {
+					t.Fatal(err, len(p.signedManifests), out.String())
+				}
+			case "refused":
+				if err == nil || !strings.Contains(err.Error(), "does not hold this signing key") || len(p.startsSigned) != 0 {
+					t.Fatal(err, len(p.startsSigned))
+				}
+			case "other-image":
+				if err == nil || !strings.Contains(err.Error(), "does not describe the selected image") || len(p.ops) != 0 {
+					t.Fatal(err, p.ops)
+				}
+			}
+		})
 	}
 }
