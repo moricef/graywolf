@@ -294,6 +294,22 @@ Keys must already be provisioned; no key is generated or distributed. The
 firmware suppresses ordinary APRS forwarding while its OTA session is active. The local USB bridge is the controller,
 never the remote target. TCP TNC2 does not carry firmware blocks.
 
+For direct **Served by** updates, `pkg/radioota/serve_reports.go` handles
+authenticated progress on the normal profile. A server signals support in
+GET_STATUS (offset and written both 0x53525601). If the controller also
+answers `BRIDGE WATCH?` and its configured service RX profile matches the
+job, the signed SERVE body gets a 65th byte of 1. Otherwise the controller
+keeps listening to target ACKs on the transfer profile. The target needs
+no change. WATCH retains exclusive USB ownership for the job while ordinary
+APRS processing resumes. Reports use the serving station's key and nonce,
+with a strictly increasing sequence in the SERVE_STATUS offset. The job
+records `serve_watching`, `serve_report`, and `serve_repairs`. After 150 s
+without a valid report, or for pause or restart, Graywolf switches back to
+the transfer profile. After a timeout, the next authenticated WINDOW_QUERY
+ACK advancing the durable position resumes WATCH if pages remain. Sequence
+and repair counters survive that switch. A terminal report still requires
+authenticated WINDOW_FINISH from the target before activation.
+
 Options `replace_existing`, `require_offline`, `exercise_confirm_timeout` are
 per-attempt and default false; `expected_version` is required. Replacement
 explicitly destroys the inactive candidate checkpoint. Normal mode confirms

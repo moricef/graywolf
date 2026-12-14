@@ -220,6 +220,9 @@ type BootProof struct {
 type Runner func(args []string, output io.Writer) error
 
 type Job struct {
+	ServeWatching             bool            `json:"serve_watching,omitempty"`
+	ServeReport               uint32          `json:"serve_report,omitempty"`
+	ServeRepairs              uint32          `json:"serve_repairs,omitempty"`
 	RelayServiceRestored      bool            `json:"relay_service_restored"`
 	TargetServiceVerified     bool            `json:"target_service_verified"`
 	ControllerServiceRestored bool            `json:"controller_service_restored"`
@@ -685,6 +688,8 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 		}
 		var event struct {
 			Event     string          `json:"event"`
+			Report    uint32          `json:"report"`
+			Repairs   uint32          `json:"repairs"`
 			Op        int             `json:"op"`
 			Status    int             `json:"status"`
 			Written   int             `json:"written"`
@@ -749,10 +754,21 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 				strings.HasPrefix(first, "target refused the serv") || strings.HasPrefix(first, "neither the target") {
 				j.Error = first + "."
 			}
+		case "serve_watching":
+			j.Phase = "sending"
+			j.Written = event.Written
+			j.ServeWatching = true
+		case "serve_follow_fast":
+			j.ServeWatching = false
 		case "page_committed", "serve_progress":
+			if event.Report > 0 {
+				j.ServeReport = event.Report
+				j.ServeRepairs = event.Repairs
+			}
 			j.Written = event.Written
 			j.Phase = "sending"
 		case "verified":
+			j.ServeWatching = false
 			j.Phase = "verifying"
 		case "activation_starting":
 			j.Phase = "confirming"
@@ -788,7 +804,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 		case "repair_page":
 			j.Phase = "repairing"
 		}
-		if oldPhase != j.Phase || event.Event == "page_committed" || event.Event == "serve_progress" || strings.HasPrefix(event.Event, "preflight_") || strings.HasPrefix(event.Event, "route_") {
+		if oldPhase != j.Phase || event.Event == "page_committed" || event.Event == "serve_progress" || event.Event == "serve_follow_fast" || event.Event == "serve_watching" || strings.HasPrefix(event.Event, "preflight_") || strings.HasPrefix(event.Event, "route_") {
 			_ = s.persist(j)
 		}
 		s.mu.Unlock()
@@ -798,6 +814,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	j.CanPause = false
+	j.ServeWatching = false
 	if err == nil && j.Options.PreflightOnly && j.RouteAuthenticated && j.SessionReleased && j.PreflightVerified {
 		j.State = "ready"
 		j.Phase = "ready"

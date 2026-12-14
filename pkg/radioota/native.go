@@ -51,6 +51,7 @@ type nativeEngine struct {
 	retries                                       int
 	// Serving station: sends the image it runs; this engine only authorises.
 	serveFrom, serveAddress string
+	watching                bool
 	serveKey                []byte
 	// Depot slot (0 or 1) receiving the image without installing it, or -1.
 	depotSlot    int
@@ -210,9 +211,15 @@ func (e *nativeEngine) bridgeProfile(fast bool) error {
 	if fast {
 		index = 1
 	}
-	if err := e.bridge.command(fmt.Sprintf("PROFILE %d", index), fmt.Sprintf("PROFILE %d OK", index), 3*time.Second, 500*time.Millisecond); err != nil {
+	timeout := 3 * time.Second
+	// WATCH may be finishing an ordinary APRS transmission.
+	if e.watching {
+		timeout = max(timeout, e.normal.airtime(255)+3*time.Second)
+	}
+	if err := e.bridge.command(fmt.Sprintf("PROFILE %d", index), fmt.Sprintf("PROFILE %d OK", index), timeout, 500*time.Millisecond); err != nil {
 		return err
 	}
+	e.watching = false
 	e.fast = fast
 	e.responseTimeout = e.normalTimeout
 	if fast {
@@ -456,7 +463,12 @@ func (e *nativeEngine) close() error {
 	if e.rendezvousRelay != nil {
 		restoreErr = errors.Join(restoreErr, e.finishRendezvous())
 	}
-	offErr := e.bridge.command("BRIDGE OFF", "BRIDGE OFF OK", 2*time.Second, 500*time.Millisecond)
+	offTimeout := 2 * time.Second
+	if e.watching {
+		// A failure report can arrive just before an ordinary APRS transmission.
+		offTimeout += e.normal.airtime(255)
+	}
+	offErr := e.bridge.command("BRIDGE OFF", "BRIDGE OFF OK", offTimeout, 500*time.Millisecond)
 	var profileErr error
 	if offErr == nil && e.targetNormal != nil && *e.targetNormal != e.savedNormal {
 		// The controller resumes its own station duties as soon as the bridge
@@ -1001,7 +1013,8 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		return radioReply{}, err
 	}
 	server.fast, server.responseTimeout = true, e.responseTimeout
-	if _, err := server.request(opStatus, 0, nil, 0, 8); err != nil {
+	capability, err := server.request(opStatus, serveReportsV1, nil, 0, 8)
+	if err != nil {
 		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
 	}
 	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
@@ -1021,6 +1034,10 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	body = binary.BigEndian.AppendUint32(body, e.boardID)
 	body = binary.BigEndian.AppendUint32(body, start)
 	body = binary.BigEndian.AppendUint32(body, uint32(e.windowTimeout/time.Millisecond))
+	watch := capability.Written == serveReportsV1 && e.canWatch()
+	if watch {
+		body = append(body, 1)
+	}
 	if _, err = server.request(opServe, 0, body, 0, 4); err != nil {
 		var refused *protocolError
 		if errors.As(err, &refused) && refused.Status == 4 {
@@ -1030,10 +1047,12 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	}
 	e.emit("serve_started", map[string]any{"server": e.serveFrom, "written": start, "total": total})
 	started := e.clock.Now()
-	if err = e.followServing(server, start, total); err != nil {
-		// Pause or failure: the serving station stops and releases the target,
-		// whose durable progress is kept for a later resume.
-		e.stopServing(server)
+	if err = e.followServing(server, start, total, watch); err != nil {
+		// Pause and restart use the transfer profile. A signed terminal
+		// failure on the normal profile means the server has already stopped.
+		if e.fast {
+			e.stopServing(server)
+		}
 		return radioReply{}, err
 	}
 	// Both stations return to the normal profile on their own.
@@ -1052,13 +1071,58 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	return result, nil
 }
 
-// followServing listens to the target's answers to the serving station: they
-// carry the target's key, so they prove its durable progress. The serving
-// station transmits almost continuously and rarely hears a request; it is
-// asked for its state only when the target has been silent for a while.
-func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32) error {
-	started, lastHeard, lastKeep := e.clock.Now(), e.clock.Now(), e.clock.Now()
+// Listen on the service profile when both peers support reports. Otherwise
+// follow the target's signed page ACKs. Keep one deadline, sequence and
+// durable offset across all profile changes.
+func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32, reports bool) error {
+	started := e.clock.Now()
+	lastHeard, lastKeep := started, started
+	var seq, repairs uint32
+	restart := filepath.Join(filepath.Dir(e.pauseFile), "restart-server.request")
+	if reports {
+		if err := e.startWatch(written, total); err != nil {
+			return err
+		}
+	}
+	retryWatch := false
 	for {
+		if e.clock.Now().Sub(started) > 2*time.Hour {
+			return errors.New("serving exceeded two hours")
+		}
+		if e.watching {
+			_, restartErr := os.Stat(restart)
+			orderPending := e.checkPause() != nil || restartErr == nil
+			if orderPending || e.clock.Now().Sub(lastHeard) > 150*time.Second {
+				// Orders use the existing listening windows on the transfer profile.
+				// After radio silence only, resume WATCH on the next authenticated page.
+				retryWatch = !orderPending
+				e.emit("serve_follow_fast", map[string]any{"written": written, "recovery": retryWatch})
+				if err := e.bridgeProfile(true); err != nil {
+					return err
+				}
+				lastHeard, lastKeep = e.clock.Now(), e.clock.Now()
+				continue
+			}
+			line, err := e.bridge.line()
+			if err != nil {
+				return err
+			}
+			r, ok := server.report(line, seq, written, total, repairs)
+			if !ok {
+				continue
+			}
+			s := r.Serve
+			seq, written, repairs = r.Offset, s.Position, s.Repairs
+			lastHeard = e.clock.Now()
+			e.emit("serve_progress", map[string]any{"written": written, "total": total, "repairs": repairs, "report": seq, "failure": s.Failure, "state": s.State})
+			switch s.State {
+			case serveFailed:
+				return fmt.Errorf("serving station stopped with failure %d at %d bytes", s.Failure, written)
+			case serveDone:
+				return e.waitForFinalReports()
+			}
+			continue
+		}
 		// The bridge leaves the transfer profile after 300 s without a
 		// transmission; this engine only listens, so it renews the profile.
 		if e.clock.Now().Sub(lastKeep) > 60*time.Second {
@@ -1070,7 +1134,6 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 		if err := e.checkPause(); err != nil {
 			return err
 		}
-		restart := filepath.Join(filepath.Dir(e.pauseFile), "restart-server.request")
 		if _, err := os.Stat(restart); err == nil {
 			_ = os.Remove(restart)
 			e.emit("serve_restart_requested", map[string]any{"server": e.serveFrom})
@@ -1082,9 +1145,6 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 				e.emit("serve_restart_unconfirmed", map[string]any{"server": e.serveFrom})
 			}
 			lastHeard = e.clock.Now()
-		}
-		if e.clock.Now().Sub(started) > 2*time.Hour {
-			return errors.New("serving exceeded two hours")
 		}
 		if e.clock.Now().Sub(lastHeard) > 90*time.Second {
 			status, err := server.request(opServeStatus, 0, nil, 0, 3)
@@ -1147,14 +1207,24 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 		lastHeard = e.clock.Now()
 		if r.Op == opWindowFinish && r.Status == 0 && r.Written == total {
 			e.emit("serve_progress", map[string]any{"written": total, "total": total})
+			if reports {
+				return e.wait(2*e.normal.airtime(71) + 4*time.Second)
+			}
 			return nil // the target has checked the SHA-256
 		}
 		if r.Op == opWindowFinish && r.Status != 0 {
 			return fmt.Errorf("target refused the served image (status %d)", r.Status)
 		}
-		if r.Written > written && r.Written <= total {
+		if r.Op == opWindowQuery && r.Status == 0 && r.Written > written && r.Written <= total && (r.Written == total || r.Written%4096 == 0) {
 			written = r.Written
 			e.emit("serve_progress", map[string]any{"written": written, "total": total})
+			if retryWatch && written < total {
+				retryWatch = false
+				if err := e.startWatch(written, total); err != nil {
+					return err
+				}
+				lastHeard = e.clock.Now()
+			}
 		}
 	}
 }

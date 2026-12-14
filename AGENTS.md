@@ -16,6 +16,15 @@ This authorization covers local installation; publication still follows the
 release approval rules below. An explicit request to pause or avoid a restart
 takes precedence.
 
+## LoRa OTA validation
+
+User instruction, 14 December 2026. Work on one LoRa OTA feature at a time
+across Graywolf and the firmware. Build and test on the host, then verify the
+feature on the radio bench. Fix any issues and repeat the relevant tests.
+Document the results and limitations and commit the feature before starting
+the next one. If the bench is unavailable, record the pending test and wait
+before starting another OTA feature.
+
 ## Release lanes
 
 Before changing a version, creating a tag, or publishing anything, identify

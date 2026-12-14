@@ -358,6 +358,12 @@
             {/if}
             {#if running && !job.options?.preflight_only}<progress max="100" value={otaProgress(job)} aria-label="Firmware update progress"></progress>{/if}
             <p aria-live="polite">{otaPhase(job)}{running && !job.options?.preflight_only ? ` · ${otaProgress(job)}%` : ''}</p>
+            {#if running && job.serve_watching && job.phase === 'sending'}
+              <p>Controller on normal profile · {job.serve_from} · {job.written} / {job.total} bytes · {job.serve_repairs || 0} retransmitted blocks</p>
+              <p>{job.serve_report ? 'Last signed report #' + job.serve_report : 'Waiting for the first signed report'} · about once a minute, after a page is complete.</p>
+            {:else if job.serve_report}
+              <p>Last signed report #{job.serve_report} from {job.serve_from} · {job.serve_repairs || 0} retransmitted blocks</p>
+            {/if}
             <p>Target board: {otaBoard(job.target_board)?.label || 'not recorded'}</p>
             <p>Attempt: {job.options?.preflight_only ? 'route check only' : job.options?.exercise_confirm_timeout ? 'rollback validation' : 'normal'} · {job.block_size || 128}-byte blocks · expected {job.expected_version || 'not recorded'}</p>
             {#if job.roles_changed?.length}<p>Route roles saved on: {job.roles_changed.join(', ')}. These changes remain in the devices.</p>{/if}

@@ -20,6 +20,9 @@ import (
 // own authenticated session and, on SERVE, writes its running image into the
 // target as the firmware's page loop would.
 type servePort struct {
+	capable, watchBridge, watching bool
+	reportMode                     string
+	reportSeq                      uint32
 	*fakeOTA
 	key                  []byte
 	name, address        string
@@ -52,6 +55,32 @@ func (s *servePort) Read(b []byte) (int, error) {
 	if s.serving && s.restartAt != 0 && s.servedPos >= s.restartAt {
 		os.WriteFile(filepath.Join(filepath.Dir(s.pauseFile), "restart-server.request"), []byte("restart"), 0600)
 		s.restartAt = 0
+	}
+	if s.serving && s.rx.Len() == 0 && s.watching {
+		if (s.reportMode == "lost" && s.pages == 0) || (s.reportMode == "gap" && s.reportSeq == 1 && s.pages == 0) {
+			return s.fakeOTA.Read(b)
+		}
+		s.clock.Sleep(62 * time.Second)
+		s.reportSeq++
+		s.servedPos += 4096
+		state, failure := byte(1), byte(0)
+		if s.reportMode == "failure" {
+			state, failure, s.serving = serveFailed, 3, false
+		} else if s.servedPos >= uint32(len(s.running)) {
+			s.servedPos = uint32(len(s.running))
+			s.serving = false
+			state = serveDone
+			copy(s.fakeOTA.received, s.running)
+			if s.reportMode == "corrupt" {
+				s.fakeOTA.received[1] ^= 1
+			}
+			s.fakeOTA.committed = s.servedPos
+			s.reportSeq++ // the first terminal report was lost
+		}
+		if s.reportSeq != 2 {
+			s.reply(opServeStatus, 0, s.reportSeq, reportBody(state, failure, s.servedPos, uint32(len(s.running)), 3))
+		}
+		return s.fakeOTA.Read(b)
 	}
 	if s.serving && s.rx.Len() == 0 {
 		total := uint32(len(s.running))
@@ -86,6 +115,9 @@ func (s *servePort) Read(b []byte) (int, error) {
 
 func (s *servePort) reply(op, status byte, offset uint32, body []byte) {
 	payload := []byte{op, status, 0, 0, 0, 0}
+	if op == opStatus && offset == serveReportsV1 && s.capable {
+		binary.BigEndian.PutUint32(payload[2:], serveReportsV1)
+	}
 	payload = append(payload, body...)
 	raw := []byte{0x3c, 0xff, 0x7e, 2, 128}
 	raw = append(raw, s.nonce[:]...)
@@ -100,7 +132,22 @@ func (s *servePort) reply(op, status byte, offset uint32, body []byte) {
 
 func (s *servePort) Write(b []byte) (int, error) {
 	line := strings.TrimSpace(string(b))
+	if line == "BRIDGE WATCH?" {
+		if s.watchBridge {
+			s.rx.WriteString("BRIDGE WATCH AVAILABLE\n")
+		}
+		return len(b), nil
+	}
+	if line == "BRIDGE WATCH" && s.watchBridge {
+		s.watching, s.fast = true, false
+		s.rx.WriteString("BRIDGE WATCH OK\n")
+		return len(b), nil
+	}
+	if s.watching && strings.HasPrefix(line, "TX ") {
+		return 0, errors.New("transmit during passive monitoring")
+	}
 	if strings.HasPrefix(line, "PROFILE ") {
+		s.watching = false
 		s.fast = line == "PROFILE 1"
 	}
 	if !strings.HasPrefix(line, "TX ") {
@@ -155,7 +202,8 @@ func (s *servePort) Write(b []byte) (int, error) {
 	case opServe:
 		s.serveBody = append([]byte{}, body...)
 		size := binary.BigEndian.Uint32(body[16:20])
-		if len(body) != 64 || s.authorised != s.address || !bytes.Equal(body[:8], identity(s.target)) ||
+		validLength := len(body) == 64 || (s.capable && len(body) == 65 && body[64] == 1)
+		if !validLength || s.authorised != s.address || !bytes.Equal(body[:8], identity(s.target)) ||
 			!bytes.Equal(body[8:16], s.fakeOTA.nonce[:]) || int(size) != len(s.running) {
 			s.reply(op, 1, offset, nil)
 			return len(b), nil
