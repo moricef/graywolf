@@ -103,4 +103,35 @@
 <p><b>Controller on normal profile</b> indique que le contrôleur reprend le service APRS. Le port USB reste réservé au transfert. Environ une fois par minute, à la fin d’une page, la station qui sert l’image indique les octets enregistrés par la cible et le nombre cumulé de blocs retransmis. <b>Last signed report</b> donne le numéro du dernier rapport reçu. Un saut de numéro indique un rapport manqué. Le compteur de blocs retransmis concerne les données de l’image.</p>
 <p>Après 150 secondes sans rapport valide, Graywolf écoute la cible sur le profil de transfert. Il revient au profil normal dès qu’une page supplémentaire est confirmée, si le transfert continue. <b>Pause</b> et <b>Restart serving station</b> utilisent aussi le profil de transfert. Avec un ancien contrôleur ou serveur, Graywolf suit les acquittements sur ce profil pendant tout l’envoi.</p>
 </section>
+<section style="break-inside:avoid">
+<h2 id="images-signees">Images signées par l’opérateur</h2>
+<p>Une station peut exiger que chaque image reçue par radio soit signée par la clé de l’opérateur, quelle que soit la station qui fournit les octets (contrôleur, relais ou dépôt). La clé de commande authentifie toujours Graywolf ; la signature autorise l’image elle-même.</p>
+<h3>Créer et sauvegarder la clé, une seule fois</h3>
+<ol>
+<li>Dans n’importe quelle fenêtre OTA, ouvrir <b>Operator signing key</b>, choisir un <b>Key id</b> (1 à 255), puis <b>Create signing key</b>.</li>
+<li>Cliquer aussitôt sur <b>Export backup</b> et ranger le fichier <code>graywolf-ota-signing-key.json</code> avec vos clés, hors ligne. Il contient la clé secrète. Sans lui, la perte de la clé oblige à intervenir sur place sur chaque station qui l’exige.</li>
+<li>Sur un autre poste Graywolf, <b>Restore a backup</b> réinstalle la même clé. Graywolf ne remplace jamais une clé existante : la supprimer d’abord avec <b>Remove from Graywolf</b>.</li>
+</ol>
+<h3>Installer la clé publique sur chaque station</h3>
+<ol>
+<li>Dans Graywolf, <b>Copy public key</b> copie la clé publique (43 caractères), sans secret.</li>
+<li>Sur la WebUI de la station, section <b>Radio update signing keys</b> : saisir le même <b>Key id</b> et la clé publique sur la ligne <b>Key 1</b>, puis <b>Save key</b>. L’empreinte affichée doit être celle de Graywolf.</li>
+<li>Cocher <b>Require an operator-signed image for every radio update</b>. Le réglage est enregistré aussitôt, sans redémarrage. Sans cette case, la station vérifie un manifeste reçu mais accepte encore une image non signée.</li>
+</ol>
+<p>Ces réglages ne se modifient que sur la WebUI de la station ou par sa console USB (<code>OTASIGNKEY</code>, <code>OTASIGNREQUIRE</code>, <code>OTASIGN?</code>), jamais par radio. Pendant une session OTA, la WebUI refuse toute modification.</p>
+<h3>Mettre à jour</h3>
+<p>Rien ne change dans la fenêtre OTA : Graywolf signe l’image automatiquement et l’indique (<b>Signed manifest (key 1) verified by the station</b>). Conditions : l’image provient d’un build OTA du 14 décembre 2026 ou plus récent, qui porte le marqueur de sa carte ; la version attendue tient en 24 caractères au plus. Une reprise après pause réutilise exactement le même manifeste. <b>Send unsigned</b> ne sert qu’à envoyer une image plus ancienne à une station qui n’exige pas la signature.</p>
+<table>
+<tr><th>Message</th><th>Cause</th></tr>
+<tr><td>does not hold this signing key</td><td>Clé absente ou retirée de la station ; une clé retirée perd ses droits même au milieu d’un transfert, à la reprise, à l’activation ou à la réactivation.</td></tr>
+<tr><td>requires an operator-signed manifest</td><td>Image envoyée sans signature à une station qui l’exige.</td></tr>
+<tr><td>rejected the manifest signature</td><td>Signature invalide.</td></tr>
+<tr><td>does not match the signed manifest</td><td>Image différente de celle signée, ou reprise d’un transfert signé par un autre manifeste : cocher <b>Discard the previous inactive candidate</b>.</td></tr>
+<tr><td>built for another board</td><td>Image d’un autre modèle de carte.</td></tr>
+<tr><td>cannot read its signing settings</td><td>Réglages de signature illisibles sur la station : aucune installation radio possible. Réinstaller la clé ou la politique sur sa WebUI.</td></tr>
+</table>
+<h3>Remplacer la clé</h3>
+<p>Une station garde deux clés. Installer la nouvelle clé publique en <b>Key 2</b> sur toutes les stations, remplacer la clé dans Graywolf (exporter l’ancienne, la supprimer, créer ou restaurer la nouvelle), puis retirer l’ancienne de <b>Key 1</b>. Une mise à jour d’USB, du Web Flasher ou d’ElegantOTA ne passe pas par la signature.</p>
+<p>Essais sur banc des 14 et 15 décembre 2026 (deux TTGO, une Heltec V3.2) : refus vérifiés par la station, clé retirée à la reprise, à l’activation et à la réactivation, réglages illisibles, et mise à jour signée servie depuis un dépôt, avec rollback, réactivation et confirmation. Pas de validation terrain.</p>
+</section>
 </body></html>

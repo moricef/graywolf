@@ -103,4 +103,35 @@
 <p><b>Controller on normal profile</b> means the controller has resumed APRS service. The USB port stays reserved for the job. About once a minute, at a page boundary, the serving station reports the bytes committed by the target and the cumulative number of blocks retransmitted. <b>Last signed report</b> shows the latest report number. A gap means a report was missed. The retransmission count refers to firmware blocks.</p>
 <p>After 150 seconds without a valid report, Graywolf listens to the target on the transfer profile. It returns to the normal profile as soon as the target confirms another page and the transfer is still in progress. <b>Pause</b> and <b>Restart serving station</b> also use the transfer profile. With an older controller or server, Graywolf follows acknowledgements on the transfer profile throughout.</p>
 </section>
+<section style="break-inside:avoid">
+<h2 id="signed-images">Operator-signed images</h2>
+<p>A station can require every image it receives over radio to be signed with the operator’s key, whichever station supplies the bytes (controller, relay or depot). The command key still authenticates Graywolf; the signature authorises the image itself.</p>
+<h3>Create and back up the key, once</h3>
+<ol>
+<li>In any OTA window, open <b>Operator signing key</b>, choose a <b>Key id</b> (1 to 255), then <b>Create signing key</b>.</li>
+<li>Click <b>Export backup</b> at once and keep <code>graywolf-ota-signing-key.json</code> with your keys, offline. It holds the secret key. Without it, losing the key means visiting every station that requires it.</li>
+<li>On another Graywolf, <b>Restore a backup</b> installs the same key. Graywolf never replaces an existing key: remove it first with <b>Remove from Graywolf</b>.</li>
+</ol>
+<h3>Install the public key on each station</h3>
+<ol>
+<li>In Graywolf, <b>Copy public key</b> copies the public key (43 characters), no secret.</li>
+<li>On the station’s WebUI, section <b>Radio update signing keys</b>: enter the same <b>Key id</b> and the public key on the <b>Key 1</b> line, then <b>Save key</b>. The fingerprint shown must match Graywolf’s.</li>
+<li>Tick <b>Require an operator-signed image for every radio update</b>. It is saved at once, without a reboot. Without it, the station checks a manifest it receives but still accepts an unsigned image.</li>
+</ol>
+<p>These settings change only on the station’s WebUI or its USB console (<code>OTASIGNKEY</code>, <code>OTASIGNREQUIRE</code>, <code>OTASIGN?</code>), never over radio. During an OTA session the WebUI refuses any change.</p>
+<h3>Updating</h3>
+<p>Nothing changes in the OTA window: Graywolf signs the image automatically and says so (<b>Signed manifest (key 1) verified by the station</b>). Requirements: the image comes from an OTA build of 14 December 2026 or later, which carries its board marker; the expected version is at most 24 characters. A resume after a pause reuses exactly the same manifest. <b>Send unsigned</b> is only for an older image sent to a station that does not require signatures.</p>
+<table>
+<tr><th>Message</th><th>Cause</th></tr>
+<tr><td>does not hold this signing key</td><td>The key is missing or was removed from the station; a removed key loses its rights even mid-transfer, at resume, activation or reactivation.</td></tr>
+<tr><td>requires an operator-signed manifest</td><td>An unsigned image sent to a station that requires signatures.</td></tr>
+<tr><td>rejected the manifest signature</td><td>Invalid signature.</td></tr>
+<tr><td>does not match the signed manifest</td><td>Another image than the signed one, or a resume of a transfer signed with another manifest: tick <b>Discard the previous inactive candidate</b>.</td></tr>
+<tr><td>built for another board</td><td>Image for another board model.</td></tr>
+<tr><td>cannot read its signing settings</td><td>The station’s signing settings are unreadable: no radio installation is possible. Install the key or the policy again on its WebUI.</td></tr>
+</table>
+<h3>Replacing the key</h3>
+<p>A station holds two keys. Install the new public key as <b>Key 2</b> on every station, replace the key in Graywolf (export the old one, remove it, create or restore the new one), then remove the old one from <b>Key 1</b>. USB, Web Flasher and ElegantOTA updates do not go through the signature.</p>
+<p>Bench tests of 14 and 15 December 2026 (two TTGO, one Heltec V3.2): refusals checked by the station, key removed at resume, activation and reactivation, unreadable settings, and a signed update served from a depot with rollback, reactivation and confirmation. No field validation.</p>
+</section>
 </body></html>
