@@ -260,6 +260,9 @@ func TestManifestRefusalReachesTheJob(t *testing.T) {
 	if j.State != "failed" || j.Error != "The station refused the update: the station does not hold this signing key (never installed or removed)." {
 		t.Fatalf("%+v", j.Error)
 	}
+	if got := manifestRefusal("signed manifest refused: OTA operation 43 rejected: status=3 offset=0"); !strings.Contains(got, "cannot read its signing settings") {
+		t.Fatal(got)
+	}
 	if manifestRefusal("radio response timeout") != "" {
 		t.Fatal("unrelated error taken as a manifest refusal")
 	}

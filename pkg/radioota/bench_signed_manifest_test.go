@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -583,4 +584,79 @@ func TestBenchSignedTransfer(t *testing.T) {
 	}
 	want(t, "complete served update", err, st, "op=43 status=0", "op=15 status=0", "op=18 status=0", "op=19 status=0", "op=10 status=0", "op=7 status=0")
 	t.Log("BALEST", b.console.command(t, "OTASIGN?", "OTASIGN policy"))
+}
+
+// TestBenchUnreadablePolicy needs the RFOTA_DIAGNOSTICS build on BALEST
+// (OTASIGNCORRUPT). An unreadable policy or key slot must block every radio
+// installation with STORAGE (3), signed or not.
+func TestBenchUnreadablePolicy(t *testing.T) {
+	dir := os.Getenv("OTA_BENCH_DIR")
+	if dir == "" {
+		t.Fatal("set OTA_BENCH_DIR")
+	}
+	s := New(benchRoot, nil)
+	signing, ok, err := s.signingKey()
+	if err != nil || !ok {
+		t.Fatal("no Graywolf signing key", err)
+	}
+	priv, _ := signing.private()
+	pub := base64.RawURLEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
+	cfg, err := s.Settings(benchTarget)
+	if err != nil || cfg.TargetBoard != "ttgo-lora32-v21" || cfg.Via != "" {
+		t.Fatalf("unexpected bench settings %+v %v", cfg, err)
+	}
+	store, err := configstore.Open(benchDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, _ := json.Marshal(struct {
+		Normal       Profile  `json:"normal"`
+		Transfer     Profile  `json:"transfer"`
+		TargetNormal *Profile `json:"target_normal,omitempty"`
+	}{cfg.Normal, cfg.Transfer, cfg.TargetNormal})
+	b := &bench{t: t, dir: dir, cfg: cfg, key: credential(t, store, benchTarget, benchSigned), signing: signing, priv: priv, counter: filepath.Join(dir, "counter")}
+	b.profiles = filepath.Join(dir, "profiles.json")
+	if err = os.WriteFile(b.profiles, profiles, 0600); err != nil {
+		t.Fatal(err)
+	}
+	b.console = openConsole(t, dir)
+	const ttgo = 0x54474732
+	small := b.image(3, 3)
+	valid := b.manifest(small, ttgo, uint32(time.Now().Unix()), priv, signing.KeyID)
+
+	t.Log(b.console.command(t, "OTASIGNCORRUPT POLICY", "OTASIGNCORRUPT_DONE"))
+	t.Log(b.console.command(t, "OTASIGN?", "OTASIGN policy=unreadable"))
+	// The WebUI reads the same policy: it must report it as unreadable.
+	resp, err := http.Get("http://192.168.1.165/configuration.json")
+	if err != nil {
+		t.Fatal("BALEST WebUI:", err)
+	}
+	var conf struct {
+		OtaSigning struct {
+			Unreadable bool `json:"unreadable"`
+		} `json:"otaSigning"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&conf)
+	resp.Body.Close()
+	if err != nil || !conf.OtaSigning.Unreadable {
+		t.Fatalf("WebUI otaSigning.unreadable=%v (HTTP %d, %v)", conf.OtaSigning.Unreadable, resp.StatusCode, err)
+	}
+	t.Log("WebUI: otaSigning.unreadable=true")
+	err, st := b.run("30-policy-signed", small, valid, ttgo, nil, nil, nil)
+	want(t, "unreadable policy, signed image", err, st, "op=43 status=3")
+	err, st = b.run("31-policy-unsigned", small, nil, ttgo, nil, nil, nil)
+	want(t, "unreadable policy, unsigned image", err, st, "op=15 status=3")
+
+	t.Log(b.console.command(t, "OTASIGNREQUIRE ON", "OTASIGNREQUIRE_SAVED"))
+	t.Log(b.console.command(t, "OTASIGNCORRUPT KEY", "OTASIGNCORRUPT_DONE"))
+	t.Log(b.console.command(t, "OTASIGN?", "OTASIGN policy=required"))
+	err, st = b.run("32-key-signed", small, valid, ttgo, nil, nil, nil)
+	want(t, "unreadable key slot, signed image", err, st, "op=43 status=3")
+
+	t.Log(b.console.command(t, fmt.Sprintf("OTASIGNKEY 1 %d %s", signing.KeyID, pub), "OTASIGNKEY_SAVED"))
+	t.Log(b.console.command(t, "OTASIGN?", "OTASIGN policy=required key1="))
+	// Leave no resume point of the small image behind.
+	err, st = b.run("33-cleanup", small, valid, ttgo, []string{"--replace-existing"}, nil,
+		oneShot(func(op byte, _ uint32) bool { return op == opManifest || op == opWindowStart }))
+	want(t, "cleanup", err, st, "op=5 status=0")
 }

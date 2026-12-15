@@ -388,6 +388,11 @@ func manifestRefusal(err string) string {
 			return "The station refused the update: " + text + "."
 		}
 	}
+	// STORAGE (3) on the manifest itself: the station's signing policy or
+	// key slots cannot be read, which blocks every radio installation.
+	if strings.HasPrefix(err, "signed manifest refused:") && strings.Contains(err, "status=3") {
+		return "The station refused the update: it cannot read its signing settings (policy or key slot); check them on its WebUI or USB console."
+	}
 	if strings.HasPrefix(err, "the signed manifest does not describe") || strings.HasPrefix(err, "signed manifest:") {
 		return err + "."
 	}
