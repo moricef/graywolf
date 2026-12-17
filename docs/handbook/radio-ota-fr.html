@@ -1,9 +1,48 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Graywolf — LoRa firmware update</title><style>@page{size:A4;margin:16mm}body{font:11pt Arial,sans-serif;line-height:1.4;max-width:900px;margin:auto;padding:0 16px;color:#222}h1{font-size:21pt}h2{font-size:14pt;margin:16pt 0 6pt}h3{font-size:12pt;margin:10pt 0 4pt}p{margin:7pt 0}li{margin:4pt 0}.note{background:#edf4f7;padding:10pt}.warn{background:#fbf1e6;padding:10pt}a{color:#145780}table{width:100%;border-collapse:collapse;font-size:10pt}td,th{border:1px solid #ddd;padding:5px;text-align:left;vertical-align:top}code{overflow-wrap:anywhere}figure{margin:10pt 0;break-inside:avoid}figure img{display:block;width:100%;height:auto;max-height:110mm;object-fit:contain;object-position:left top;border:1px solid #c7d0db}figcaption{font-size:9.5pt;color:#555;margin-top:3pt}</style></head><body>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Graywolf — LoRa firmware update</title><style>@page{size:A4;margin:16mm}body{font:11pt Arial,sans-serif;line-height:1.4;max-width:900px;margin:auto;padding:0 16px;color:#222}h1{font-size:21pt}h2{font-size:14pt;margin:16pt 0 6pt}h3{font-size:12pt;margin:10pt 0 4pt}p{margin:7pt 0}li{margin:4pt 0}.note{background:#edf4f7;padding:10pt}.warn{background:#fbf1e6;padding:10pt}a{color:#145780}table{width:100%;border-collapse:collapse;font-size:10pt}td,th{border:1px solid #ddd;padding:5px;text-align:left;vertical-align:top}code{overflow-wrap:anywhere}figure{margin:10pt 0;break-inside:avoid}figure img{display:block;width:100%;height:auto;max-height:110mm;object-fit:contain;object-position:left top;border:1px solid #c7d0db}figcaption{font-size:9.5pt;color:#555;margin-top:3pt}.toc{background:#edf4f7;padding:8pt 10pt;margin:12pt 0;break-inside:avoid}.toc h2{margin:0 0 5pt}.toc ul{list-style:none;padding-left:0;margin:0}.toc>ul>li{break-inside:avoid;margin:3pt 0}.toc ul ul{padding-left:12pt}.toc ul ul li{margin:1pt 0;font-size:10pt}.toc a{text-decoration:underline}@media print{.toc>ul{columns:2;column-gap:18pt}}@media screen and (min-width:650px){.toc>ul{columns:2;column-gap:18pt}}</style></head><body>
 <h1>Mettre à jour une station LoRa par radio depuis Graywolf</h1>
 <p><a href="radio-ota-en.html">English</a> · <a href="Graywolf_radio_OTA_fr.pdf">PDF français</a></p>
 <p>Graywolf envoie un nouveau firmware à un iGate ou digipeater LoRa APRS par la radio, sans Wi-Fi ni accès physique à la station : directement, ou à travers un ou plusieurs relais. Le transfert est intégré à Graywolf ; aucun script externe n'est nécessaire.</p>
 
-<h2>1. Ce qu'il faut</h2>
+<nav class="toc" aria-labelledby="toc-title">
+<h2 id="toc-title">Sommaire</h2>
+<ul>
+<li><a href="#prerequis">1. Ce qu'il faut</a>
+</li>
+<li><a href="#ordre-preparation">2. Réglages à enregistrer une fois</a>
+<ul>
+<li><a href="#cle-de-route">La clé de route</a></li>
+</ul>
+</li>
+<li><a href="#lancer-mise-a-jour">3. Lancer une mise à jour</a>
+</li>
+<li><a href="#pendant-apres">4. Pendant et après le transfert</a>
+</li>
+<li><a href="#autre-profil-service">5. Cible sur un autre profil de service</a>
+</li>
+<li><a href="#depannage">6. En cas de problème</a>
+<ul>
+<li><a href="#diagnostic-usb">Diagnostic USB</a></li>
+</ul>
+</li>
+<li><a href="#etat-validation">État de validation</a>
+</li>
+<li><a href="#depot-images">Installer depuis le dépôt d’une autre station</a>
+<ul>
+<li><a href="#progression-profil-normal">Suivre le transfert sur le profil normal</a></li>
+</ul>
+</li>
+<li><a href="#images-signees">Images signées par l’opérateur</a>
+<ul>
+<li><a href="#creer-cle-signature">Créer et sauvegarder la clé, une seule fois</a></li>
+<li><a href="#installer-cle-publique">Installer la clé publique sur chaque station</a></li>
+<li><a href="#mises-a-jour-signees">Mettre à jour</a></li>
+<li><a href="#remplacer-cle-signature">Remplacer la clé</a></li>
+</ul>
+</li>
+</ul>
+</nav>
+
+<h2 id="prerequis">1. Ce qu'il faut</h2>
 <p>Enregistrer une route directe ou changer de relais conserve la clé de route déjà enregistrée pour cette cible si le champ reste vide. Un transfert direct n'utilise pas cette clé. Avant un transfert relayé, comparer son empreinte avec celles du relais et de la cible ; saisir une autre clé uniquement si cette route en utilise une différente.</p>
 <p>Pour un transfert relayé, une clé propre à la cible a priorité. Sinon, Graywolf utilise la clé de route commune du réseau si elle est enregistrée. Comparer son empreinte sur les cartes. Dans <b>View / edit radio settings</b>, <b>Reveal saved route key</b> affiche la clé existante pour la copier sur une nouvelle carte, sans en générer une autre. Elle reste consultable en route directe, mais ce transfert ne l’utilise pas.</p>
 <ul>
@@ -35,11 +74,11 @@
 <p>Enregistrer avec <b>Save OTA settings</b>. Il n'est pas nécessaire de mettre à jour un relais pour le configurer : Graywolf lui donne son rôle par commande signée au moment de la mise à jour de la cible.</p>
 <p class="note"><b>Nom tactique changé sur site</b> : ni la clé de commande ni la clé de route ne sont invalidées. Les rôles de route utilisent le Callsign-SSID des cartes, et la clé de route ne dépend d'aucun nom. Mettre seulement à jour le nom émis à l'antenne dans Graywolf : la conversation de la cible, ou, pour un relais, le destinataire RF de sa clé de commande (<b>Key settings</b>) et son nom dans <b>Relay</b> ou <b>Further relays</b>.</p>
 <p class="note"><b>Callsign-SSID changé sur une carte</b> : les commandes signées portent sur ce Callsign-SSID. Mettre à jour l'identité signée de la clé de commande de cette station dans Graywolf (<b>Key settings</b>) ; sinon la carte répond <code>AUTH FAILED</code>. Les routes reprennent ensuite cette identité d'elles-mêmes.</p>
-<p class="note"><b>Deux fenêtres distinctes :</b> <b>Key settings</b> configure les commandes authentifiées. Les champs des relais ci-dessus se trouvent dans <b>Update firmware over LoRa → View / edit radio settings</b> de Graywolf, pas dans la page Remote Management de la carte. Obtenir d’abord une commande signée réussie pour chaque station en suivant le <a href="authenticated-control-fr.html">tutoriel d’authentification</a>, puis préparer la route OTA.</p><h3>La clé de route</h3>
+<p class="note"><b>Deux fenêtres distinctes :</b> <b>Key settings</b> configure les commandes authentifiées. Les champs des relais ci-dessus se trouvent dans <b>Update firmware over LoRa → View / edit radio settings</b> de Graywolf, pas dans la page Remote Management de la carte. Obtenir d’abord une commande signée réussie pour chaque station en suivant le <a href="authenticated-control-fr.html">tutoriel d’authentification</a>, puis préparer la route OTA.</p><h3 id="cle-de-route">La clé de route</h3>
 <figure><img src="assets/radio-ota/02-route-key.png" alt="Clé de route : déjà enregistrée, le champ vide la conserve. Generate ne sert qu'au provisionnement initial."><figcaption>Clé de route : déjà enregistrée, le champ vide la conserve. Generate ne sert qu'au provisionnement initial.</figcaption></figure>
 <p>Pour une route déjà installée, réutiliser sa clé : ne jamais en générer une nouvelle à chaque transfert. <b>Generate route key (initial setup)</b> ne sert qu'au provisionnement initial : la nouvelle clé doit ensuite être installée dans la WebUI de chaque relais et de la cible avant toute mise à jour. Graywolf ne la transmet jamais par radio.</p><p>Après <b>Save OTA settings</b>, rouvrir les réglages et laisser <b>Shared route key</b> vide. Comparer <b>Saved key fingerprint</b>, juste dessous, à <b>Route key installed — fingerprint</b> sous <b>Radio update route key</b> sur chaque relais et sur la cible. Toutes ces empreintes doivent correspondre. L’empreinte de la clé de commande se vérifie séparément dans <b>Key settings</b>.</p>
 
-<h2>3. Lancer une mise à jour</h2>
+<h2 id="lancer-mise-a-jour">3. Lancer une mise à jour</h2>
 <ol>
 <li>Choisir le fichier <code>firmware.bin</code> de la variante OTA de la cible.</li>
 <li>Renseigner <b>Expected firmware version</b> : la version que la nouvelle image annoncera, par exemple <code>4.0.2RXT-OTA2.2</code>.</li>
@@ -56,7 +95,7 @@
 <figure><img src="assets/radio-ota/04-this-update.png" alt="Fichier choisi (descripteur et SHA-256), version attendue et options de cette tentative."><figcaption>Fichier choisi (descripteur et SHA-256), version attendue et options de cette tentative.</figcaption></figure>
 <figure><img src="assets/radio-ota/05-route-checked.png" alt="Résultat de Check preparation : route vérifiée, rôles enregistrés sur le relais et la cible, aucun bloc envoyé."><figcaption>Résultat de Check preparation : route vérifiée, rôles enregistrés sur le relais et la cible, aucun bloc envoyé.</figcaption></figure>
 
-<h2>4. Pendant et après le transfert</h2>
+<h2 id="pendant-apres">4. Pendant et après le transfert</h2>
 <ul>
 <li>La progression compte les données enregistrées durablement par la cible. Fermer la fenêtre ou le navigateur ne l'arrête pas ; l'ordinateur de Graywolf et le contrôleur doivent rester allumés.</li>
 <li>La barre de progression concerne uniquement une tentative en cours. Un contrôle ou un transfert terminé reste visible sous <b>Previous attempt</b>, avec la station et l'heure de début, plutôt qu'une barre permanente à 100 %. Cet historique survit au redémarrage de Graywolf ; il ne représente pas une nouvelle mise à jour ni une autre cible.</li>
@@ -70,10 +109,10 @@
 <p>Durée : sur banc, une image de 1,78 Mo a demandé environ une heure et demie d'envoi en blocs de 128 octets, à travers un relais et une liaison volontairement affaiblie. Chaque relais supplémentaire allonge le transfert. Une opération est limitée à deux heures.</p>
 <p class="warn">Pendant toute l'opération, les relais ne relaient plus l'APRS habituel. Choisir une heure creuse pour un digipeater dont dépend une zone.</p>
 
-<h2>5. Cible sur un autre profil de service</h2>
+<h2 id="autre-profil-service">5. Cible sur un autre profil de service</h2>
 <p>Si la cible travaille sur une autre fréquence que le contrôleur et le relais, cocher <b>Target uses a different service profile</b> et renseigner son profil complet. Graywolf déplace alors le relais sur le profil de la cible le temps de l'opération (rendez-vous), le maintient sous un bail de 60 secondes renouvelé régulièrement, puis le ramène sur son propre profil et le relit. Si la liaison est perdue, le relais revient seul à son profil après 60 secondes. Aucune configuration permanente n'est modifiée. Ce mode n'accepte qu'un seul relais.</p>
 
-<h2>6. En cas de problème</h2>
+<h2 id="depannage">6. En cas de problème</h2>
 <p>Si Graywolf ne répond pas à une requête de l'interface, une erreur apparaît après 15 secondes (60 secondes lors de l'envoi d'une image) et les boutons sont libérés. Fermer puis rouvrir la fenêtre OTA pour relire la tentative courante avant de réessayer : le serveur peut déjà avoir accepté la requête. Fermer la fenêtre annule seulement ses requêtes navigateur en attente ; cela ne met pas le transfert radio en pause et n'efface pas sa progression enregistrée.</p>
 <table>
 <tr><th>Message ou symptôme</th><th>Vérifier</th></tr>
@@ -84,12 +123,12 @@
 <tr><td>Radio restoration could not be confirmed</td><td>Relire le profil de chaque relais et du contrôleur. Un relais revient seul à son profil après 60 secondes sans maintien.</td></tr>
 </table>
 
-<h3>Diagnostic USB</h3>
+<h3 id="diagnostic-usb">Diagnostic USB</h3>
 <p>Chaque nouveau contrôle ou transfert enregistre les échanges avec le pont USB dans son <code>transfer.jsonl</code>. Sous Windows, le chemin par défaut est <code>C:\ProgramData\Graywolf\radio-ota\transfers\&lt;identifiant-tentative&gt;\transfer.jsonl</code>. Avec une base de configuration à un autre emplacement, le dossier <code>radio-ota</code> se trouve à côté de <code>graywolf.db</code>. Choisir le dossier de la tentative à diagnostiquer.</p>
 <p>La trace contient les commandes, les réponses du pont comme <code>TXDONE</code>, les lignes série incomplètes et les erreurs de lecture ou d'écriture. Le contenu des trames RF et les longues valeurs encodées sont omis ou masqués. Une écriture USB terminée signifie que le pilote série a accepté la commande, pas que la radio l'a émise. <code>bridge_tx_timeout</code> indique que Graywolf n'a pas reçu la confirmation <code>TXDONE</code> du contrôleur dans le délai prévu ; cela ne prouve pas que la cible a perdu le paquet radio. Transmettre <b>uniquement transfer.jsonl</b> pour le diagnostic, pas tout le dossier, qui peut contenir des clés. Ne pas ouvrir PuTTY sur le port du contrôleur pendant le transfert : Graywolf utilise ce port.</p>
-<h2>État de validation</h2>
+<h2 id="etat-validation">État de validation</h2>
 <p>Essai sur banc les 14 et 15 novembre 2026 : trois TTGO LoRa32 V2.1, un relais, cible sur un autre profil de service (433.775 / 434.100 MHz). Image complète transférée en deux sessions avec reprise au point enregistré, cinq pertes de liaison reprises, activation, confirmation et relecture réussies. Les chaînes de plusieurs relais sont testées en simulation seulement. Pas de validation terrain.</p>
-<h2>Installer depuis le dépôt d’une autre station</h2>
+<h2 id="depot-images">Installer depuis le dépôt d’une autre station</h2>
 <p>Exemple validé sur banc : GENATX (Heltec V3.2, F4MLV-15) conserve une image TTGO sans la démarrer. BALEST (TTGO, F4MLV-16) est la seule carte à mettre à jour. Graywolf garde le contrôle via F4MLV-2. GENATX doit entendre BALEST directement ; ne pas configurer GENATX comme relais. Les deux stations doivent avoir leur fiche de commande authentifiée.</p>
 <ol><li><b>Remplir le dépôt.</b> Ouvrir la fenêtre OTA de GENATX. Choisir Heltec V3 comme <b>Target board</b> et sélectionner le fichier application TTGO. Laisser <b>Served by</b> vide. Dans <b>Destination</b>, choisir <b>Keep in GENATX's image depot, slot 1 (not installed)</b>. Dans <b>Image built for</b>, choisir TTGO LoRa32 V2.1. Renseigner la version annoncée par l’image TTGO, puis lancer <b>Update firmware</b>. Attendre la vérification du stockage avant de poursuivre.</li>
 <li><b>Installer sur la cible.</b> Ouvrir cette fois la fenêtre OTA de BALEST. Choisir TTGO LoRa32 V2.1, sélectionner exactement le même fichier et renseigner la même version. Saisir <b>GENATX</b> dans <b>Served by</b> et choisir <b>Install and activate on BALEST</b>. Lancer <b>Update firmware</b>. GENATX fournit les blocs ; Graywolf pilote l’activation et la confirmation. Attendre la vérification finale de l’installation, pas seulement 100 % de transfert.</li></ol>
@@ -98,7 +137,7 @@
 <p><b>Restart serving station</b>, disponible pendant un transfert servi, demande après confirmation le redémarrage de GENATX, pas de BALEST. Si GENATX redémarre, relancer le transfert pour reprendre. Pour redémarrer une station indépendamment du transfert, ouvrir le panneau de commandes authentifiées de cette station : <b>Restart</b> envoie la commande signée <code>RESTART</code>.</p>
 <p><b>Voir le contenu d’un dépôt.</b> Cliquer sur <b>Check preparation</b> dans la fenêtre OTA de la station dépôt (ici GENATX), avec n’importe quel fichier application pour sa propre carte. Aucun firmware n’est envoyé. Le compte rendu de la tentative liste chaque emplacement : <code>Image depot: slot 1: TTGO LoRa32 V2.1 · 1806144 bytes · SHA-256 872304ba · slot 2: empty</code>. Seul un emplacement complet peut être servi. Une carte sans dépôt affiche <code>none on this board</code> ; un firmware antérieur à <code>fw-ota2.3-20261213</code> n’affiche aucune ligne de dépôt.</p>
 <section style="break-inside:avoid">
-<h3>Suivre le transfert sur le profil normal</h3>
+<h3 id="progression-profil-normal">Suivre le transfert sur le profil normal</h3>
 <p>Quand le contrôleur USB et la station qui sert l’image prennent en charge les rapports signés, Graywolf active ce suivi automatiquement. Le profil de réception configuré sur le contrôleur doit correspondre au profil de service choisi. La cible peut conserver son firmware compatible avec les transferts servis.</p>
 <p><b>Controller on normal profile</b> indique que le contrôleur reprend le service APRS. Le port USB reste réservé au transfert. Environ une fois par minute, à la fin d’une page, la station qui sert l’image indique les octets enregistrés par la cible et le nombre cumulé de blocs retransmis. <b>Last signed report</b> donne le numéro du dernier rapport reçu. Un saut de numéro indique un rapport manqué. Le compteur de blocs retransmis concerne les données de l’image.</p>
 <p>Après 150 secondes sans rapport valide, Graywolf écoute la cible sur le profil de transfert. Il revient au profil normal dès qu’une page supplémentaire est confirmée, si le transfert continue. <b>Pause</b> et <b>Restart serving station</b> utilisent aussi le profil de transfert. Avec un ancien contrôleur ou serveur, Graywolf suit les acquittements sur ce profil pendant tout l’envoi.</p>
@@ -106,20 +145,20 @@
 <section style="break-inside:avoid">
 <h2 id="images-signees">Images signées par l’opérateur</h2>
 <p>Une station peut exiger que chaque image reçue par radio soit signée par la clé de l’opérateur, quelle que soit la station qui fournit les octets (contrôleur, relais ou dépôt). La clé de commande authentifie toujours Graywolf ; la signature autorise l’image elle-même.</p>
-<h3>Créer et sauvegarder la clé, une seule fois</h3>
+<h3 id="creer-cle-signature">Créer et sauvegarder la clé, une seule fois</h3>
 <ol>
 <li>Dans n’importe quelle fenêtre OTA, ouvrir <b>Operator signing key</b>, choisir un <b>Key id</b> (1 à 255), puis <b>Create signing key</b>.</li>
 <li>Cliquer aussitôt sur <b>Export backup</b> et ranger le fichier <code>graywolf-ota-signing-key.json</code> avec vos clés, hors ligne. Il contient la clé secrète. Sans lui, la perte de la clé oblige à intervenir sur place sur chaque station qui l’exige.</li>
 <li>Sur un autre poste Graywolf, <b>Restore a backup</b> réinstalle la même clé. Graywolf ne remplace jamais une clé existante : la supprimer d’abord avec <b>Remove from Graywolf</b>.</li>
 </ol>
-<h3>Installer la clé publique sur chaque station</h3>
+<h3 id="installer-cle-publique">Installer la clé publique sur chaque station</h3>
 <ol>
 <li>Dans Graywolf, <b>Copy public key</b> copie la clé publique (43 caractères), sans secret.</li>
 <li>Sur la WebUI de la station, section <b>Radio update signing keys</b> : saisir le même <b>Key id</b> et la clé publique sur la ligne <b>Key 1</b>, puis <b>Save key</b>. L’empreinte affichée doit être celle de Graywolf.</li>
 <li>Cocher <b>Require an operator-signed image for every radio update</b>. Le réglage est enregistré aussitôt, sans redémarrage. Sans cette case, la station vérifie un manifeste reçu mais accepte encore une image non signée.</li>
 </ol>
 <p>Ces réglages ne se modifient que sur la WebUI de la station ou par sa console USB (<code>OTASIGNKEY</code>, <code>OTASIGNREQUIRE</code>, <code>OTASIGN?</code>), jamais par radio. Pendant une session OTA, la WebUI refuse toute modification.</p>
-<h3>Mettre à jour</h3>
+<h3 id="mises-a-jour-signees">Mettre à jour</h3>
 <p>Rien ne change dans la fenêtre OTA : Graywolf signe l’image automatiquement et l’indique (<b>Signed manifest (key 1) verified by the station</b>). Conditions : l’image provient d’un build OTA du 14 décembre 2026 ou plus récent, qui porte le marqueur de sa carte ; la version attendue tient en 24 caractères au plus. Une reprise après pause réutilise exactement le même manifeste. <b>Send unsigned</b> ne sert qu’à envoyer une image plus ancienne à une station qui n’exige pas la signature.</p>
 <table>
 <tr><th>Message</th><th>Cause</th></tr>
@@ -130,7 +169,7 @@
 <tr><td>built for another board</td><td>Image d’un autre modèle de carte.</td></tr>
 <tr><td>cannot read its signing settings</td><td>Réglages de signature illisibles sur la station : aucune installation radio possible. Réinstaller la clé ou la politique sur sa WebUI.</td></tr>
 </table>
-<h3>Remplacer la clé</h3>
+<h3 id="remplacer-cle-signature">Remplacer la clé</h3>
 <p>Une station garde deux clés. Installer la nouvelle clé publique en <b>Key 2</b> sur toutes les stations, remplacer la clé dans Graywolf (exporter l’ancienne, la supprimer, créer ou restaurer la nouvelle), puis retirer l’ancienne de <b>Key 1</b>. Une mise à jour d’USB, du Web Flasher ou d’ElegantOTA ne passe pas par la signature.</p>
 <p>Essais sur banc des 14 et 15 décembre 2026 (deux TTGO, une Heltec V3.2) : refus vérifiés par la station, clé retirée à la reprise, à l’activation et à la réactivation, réglages illisibles, et mise à jour signée servie depuis un dépôt, avec rollback, réactivation et confirmation. Pas de validation terrain.</p>
 </section>
