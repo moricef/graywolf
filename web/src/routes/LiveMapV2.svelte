@@ -37,6 +37,9 @@
   import { fixedPointsStore } from '../lib/map/fixed-points-store.svelte.js';
   import FixedPointDialog from '../lib/map/fixed-point-dialog.svelte';
   import { mountDirectionFindingsLayer } from '../lib/map/layers/direction-findings.js';
+  import { mountDec406BeaconsLayer } from '../lib/map/layers/dec406-beacons.js';
+  import { push, querystring } from 'svelte-spa-router';
+  import { get } from 'svelte/store';
   import { mountRulerLayer } from '../lib/map/layers/ruler.js';
   import { directionFindingsStore } from '../lib/map/direction-findings-store.svelte.js';
   import DirectionFindingDialog from '../lib/map/direction-finding-dialog.svelte';
@@ -126,6 +129,7 @@
   let heatmapLayer = null;
   let heatmapTimer = null;
   let fixedPointsLayer = null;
+  let dec406BeaconsLayer = null;
   let directionFindingsLayer = null;
   let rulerLayer = null;
   let rulerActive = $state(false);
@@ -1002,6 +1006,11 @@
       },
     );
     directionFindingsLayer.refresh();
+    dec406BeaconsLayer = mountDec406BeaconsLayer(map, {
+      visible: layerToggles.dec406Beacons,
+      onselect: (hex) => push(`/406?hex=${encodeURIComponent(hex)}`),
+      focusHex: new URLSearchParams(get(querystring) || '').get('dec406'),
+    });
     rulerLayer = mountRulerLayer(map, {
       onMeasure: (measurement, started) => {
         rulerMeasurement = measurement;
@@ -1351,6 +1360,10 @@
     const v = layerToggles.directionFindings;
     directionFindingsLayer?.setVisible(v);
   });
+  $effect(() => {
+    const v = layerToggles.dec406Beacons;
+    dec406BeaconsLayer?.setVisible(v);
+  });
   // Surface fronts: toggle visibility, and run the slow manifest poll only while
   // the overlay is on (mirrors the radar manifest poll being gated on its
   // visibility). Reading `v` before the optional-chain registers the dep.
@@ -1589,6 +1602,8 @@
     myPositionLayer?.destroy();
     fixedPointsLayer?.destroy();
     directionFindingsLayer?.destroy();
+    dec406BeaconsLayer?.destroy();
+    dec406BeaconsLayer = null;
     rulerLayer?.destroy();
     rulerLayer = null;
     rulerActive = false;
@@ -1775,6 +1790,14 @@
             onchange={(e) => (layerToggles.directionFindings = e.currentTarget.checked)}
           />
           <span>Direction Findings</span>
+        </label>
+        <label class="toggle-row">
+          <input
+            type="checkbox"
+            checked={layerToggles.dec406Beacons}
+            onchange={(e) => (layerToggles.dec406Beacons = e.currentTarget.checked)}
+          />
+          <span>406 MHz Beacons</span>
         </label>
         <label class="toggle-row">
           <input

@@ -19,6 +19,7 @@ export const LAYER_TOGGLES_DEFAULTS = {
   myPosition: true,
   fixedPoints: true,
   directionFindings: true,
+  dec406Beacons: true,
   fronts: true,
   directRxOnly: false,
   rfOnly: false,
