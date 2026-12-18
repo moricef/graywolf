@@ -46,5 +46,7 @@ func (s *Store) SaveDec406Config(ctx context.Context, c Dec406Config) error {
 		"scanner_enabled": c.ScannerEnabled, "scanner_path": c.ScannerPath,
 		"freq_start_mhz": c.FreqStartMHz, "freq_end_mhz": c.FreqEndMHz,
 		"gain": c.Gain, "ppm": c.PPM, "station": c.Station,
+		"smtp_server": c.SMTPServer, "smtp_user": c.SMTPUser,
+		"smtp_password": c.SMTPPassword, "recipients": c.Recipients,
 	}).Error
 }

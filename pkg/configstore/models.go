@@ -549,15 +549,20 @@ type Dec406Config struct {
 	Enabled bool   `gorm:"not null;default:false" json:"enabled"`
 	UDPAddr string `gorm:"not null;default:'127.0.0.1:4060'" json:"udp_addr"`
 	// The decoder graywolf starts itself (dec406_scan), sending to UDPAddr.
-	ScannerEnabled bool      `gorm:"not null;default:false" json:"scanner_enabled"`
-	ScannerPath    string    `gorm:"not null;default:''" json:"scanner_path"`
-	FreqStartMHz   float64   `gorm:"column:freq_start_mhz;not null;default:406.0" json:"freq_start_mhz"`
-	FreqEndMHz     float64   `gorm:"column:freq_end_mhz;not null;default:406.1" json:"freq_end_mhz"`
-	Gain           int       `gorm:"not null;default:-1" json:"gain"` // -1: automatic
-	PPM            int       `gorm:"not null;default:0" json:"ppm"`
-	Station        string    `gorm:"not null;default:''" json:"station"`
-	CreatedAt      time.Time `json:"-"`
-	UpdatedAt      time.Time `json:"-"`
+	ScannerEnabled bool    `gorm:"not null;default:false" json:"scanner_enabled"`
+	ScannerPath    string  `gorm:"not null;default:''" json:"scanner_path"`
+	FreqStartMHz   float64 `gorm:"column:freq_start_mhz;not null;default:406.0" json:"freq_start_mhz"`
+	FreqEndMHz     float64 `gorm:"column:freq_end_mhz;not null;default:406.1" json:"freq_end_mhz"`
+	Gain           int     `gorm:"not null;default:-1" json:"gain"` // -1: automatic
+	PPM            int     `gorm:"not null;default:0" json:"ppm"`
+	Station        string  `gorm:"not null;default:''" json:"station"`
+	// Alert mails sent by the decoder; the password is never sent back.
+	SMTPServer   string    `gorm:"column:smtp_server;not null;default:''" json:"smtp_server"`
+	SMTPUser     string    `gorm:"column:smtp_user;not null;default:''" json:"smtp_user"`
+	SMTPPassword string    `gorm:"column:smtp_password;not null;default:''" json:"-"`
+	Recipients   string    `gorm:"column:recipients;not null;default:''" json:"recipients"`
+	CreatedAt    time.Time `json:"-"`
+	UpdatedAt    time.Time `json:"-"`
 }
 
 // TNC2Config is the operator-managed direct textual transceiver. A missing

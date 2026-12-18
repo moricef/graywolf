@@ -13,6 +13,11 @@
   let gain = $state(20);
   let ppm = $state(0);
   let station = $state('');
+  let smtpServer = $state('');
+  let smtpUser = $state('');
+  let smtpPassword = $state('');
+  let smtpPasswordSet = $state(false);
+  let recipients = $state('');
   let log = $state([]);
   let timer;
   let status = $state(null);
@@ -66,6 +71,11 @@
     if (body.gain >= 0) gain = body.gain;
     ppm = body.ppm;
     station = body.station;
+    smtpServer = body.smtp_server;
+    smtpUser = body.smtp_user;
+    smtpPasswordSet = body.smtp_password_set;
+    smtpPassword = '';
+    recipients = body.recipients;
   }
 
   async function save() {
@@ -86,6 +96,10 @@
           gain: gainAuto ? -1 : Number(gain),
           ppm: Number(ppm),
           station: station.trim(),
+          smtp_server: smtpServer.trim(),
+          smtp_user: smtpUser.trim(),
+          smtp_password: smtpPassword,
+          recipients: recipients.trim(),
         }),
       });
       if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
@@ -127,7 +141,7 @@
       Run the dec406_scan decoder from graywolf
     </label>
     <label for="dec406-path">dec406_scan program</label>
-    <Input id="dec406-path" bind:value={scannerPath} disabled={loading} placeholder="/home/user/dec406/build/dec406_scan" />
+    <Input id="dec406-path" bind:value={scannerPath} disabled={loading} placeholder="empty: the installed /usr/bin/dec406_scan" />
     <div class="row">
       <div><label for="dec406-f1">Band start (MHz)</label><Input id="dec406-f1" type="number" step="0.001" bind:value={freqStart} disabled={loading} /></div>
       <div><label for="dec406-f2">Band end (MHz)</label><Input id="dec406-f2" type="number" step="0.001" bind:value={freqEnd} disabled={loading} /></div>
@@ -144,7 +158,25 @@
     <div class="actions">
       <Button variant="primary" type="submit" disabled={loading || saving}>{saving ? 'Saving…' : 'Save'}</Button>
     </div>
-    <p class="hint">Turning the decoder on also turns reception on. Mail alerts use the data/config_mail.txt of the dec406 folder.</p>
+    <p class="hint">Turning the decoder on also turns reception on.</p>
+  </form>
+</Box>
+
+<Box title="Alert mails">
+  <form class="config" onsubmit={(event) => { event.preventDefault(); save(); }}>
+    <label for="dec406-smtp">SMTP server (host:port)</label>
+    <Input id="dec406-smtp" bind:value={smtpServer} disabled={loading} placeholder="smtp.example.org:587" />
+    <label for="dec406-smtp-user">Account</label>
+    <Input id="dec406-smtp-user" bind:value={smtpUser} disabled={loading} autocomplete="off" />
+    <label for="dec406-smtp-pass">Password</label>
+    <Input id="dec406-smtp-pass" type="password" bind:value={smtpPassword} disabled={loading} autocomplete="new-password"
+           placeholder={smtpPasswordSet ? 'unchanged' : ''} />
+    <label for="dec406-rcpt">Recipients (comma separated)</label>
+    <Input id="dec406-rcpt" bind:value={recipients} disabled={loading} placeholder="a@example.org,b@example.org" />
+    <div class="actions">
+      <Button variant="primary" type="submit" disabled={loading || saving}>{saving ? 'Saving…' : 'Save'}</Button>
+    </div>
+    <p class="hint">The decoder mails an alertable beacon heard twice on a distress channel. No SMTP server: no mail.</p>
   </form>
 </Box>
 

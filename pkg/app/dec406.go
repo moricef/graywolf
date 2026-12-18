@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	// graywolf's SQLite driver, registered as "sqlite"
@@ -41,9 +42,10 @@ type dec406Module struct {
 // UDP listener state and the decoder process state.
 type dec406Settings struct {
 	configstore.Dec406Config
-	Listening bool          `json:"listening"`
-	Error     string        `json:"error,omitempty"`
-	Scanner   scannerStatus `json:"scanner"`
+	SMTPPasswordSet bool          `json:"smtp_password_set"`
+	Listening       bool          `json:"listening"`
+	Error           string        `json:"error,omitempty"`
+	Scanner         scannerStatus `json:"scanner"`
 }
 
 func (a *App) wireDec406() error {
@@ -66,7 +68,7 @@ func (a *App) wireDec406() error {
 		return fmt.Errorf("dec406 database %s: %w", path, err)
 	}
 	a.dec406 = &dec406Module{db: db, store: store, broker: broker,
-		scanner: &scannerSupervisor{logger: a.logger}}
+		scanner: &scannerSupervisor{logger: a.logger, dataDir: filepath.Dir(path)}}
 	return nil
 }
 
@@ -102,7 +104,7 @@ func (m *dec406Module) applyListener(c configstore.Dec406Config) {
 
 func (m *dec406Module) settings() dec406Settings {
 	m.mu.Lock()
-	s := dec406Settings{Dec406Config: m.cfg, Listening: m.udp != nil, Error: m.lastErr}
+	s := dec406Settings{Dec406Config: m.cfg, SMTPPasswordSet: m.cfg.SMTPPassword != "", Listening: m.udp != nil, Error: m.lastErr}
 	m.mu.Unlock()
 	s.Scanner = m.scanner.status()
 	if s.ScannerPath == "" {
@@ -119,6 +121,11 @@ func validDec406(c configstore.Dec406Config) error {
 	}
 	if c.FreqStartMHz < 24 || c.FreqEndMHz > 1800 || c.FreqEndMHz <= c.FreqStartMHz || c.FreqEndMHz-c.FreqStartMHz > 2 {
 		return fmt.Errorf("invalid band %g-%g MHz (start < end, at most 2 MHz wide)", c.FreqStartMHz, c.FreqEndMHz)
+	}
+	for _, v := range []string{c.SMTPServer, c.SMTPUser, c.SMTPPassword, c.Recipients, c.Station, c.ScannerPath} {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("line breaks are not allowed in the settings")
+		}
 	}
 	if c.Enabled && c.ScannerEnabled {
 		if err := checkScannerPath(c.ScannerPath); err != nil {
@@ -138,10 +145,29 @@ func (a *App) registerDec406(apiMux *http.ServeMux) {
 		writeDec406JSON(w, http.StatusOK, m.settings())
 	})
 	apiMux.HandleFunc("PUT /api/dec406-settings", func(w http.ResponseWriter, r *http.Request) {
-		var c configstore.Dec406Config
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&c); err != nil {
+		var body struct {
+			configstore.Dec406Config
+			// empty: keep the stored password
+			SMTPPassword string `json:"smtp_password"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
 			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 			return
+		}
+		c := body.Dec406Config
+		c.SMTPPassword = body.SMTPPassword
+		if c.SMTPPassword == "" {
+			old, _, err := a.store.GetDec406Config(r.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			c.SMTPPassword = old.SMTPPassword
+		}
+		if c.ScannerPath == "" {
+			if p, err := exec.LookPath("dec406_scan"); err == nil {
+				c.ScannerPath = p
+			}
 		}
 		if c.UDPAddr == "" {
 			c.UDPAddr = configstore.DefaultDec406UDPAddr

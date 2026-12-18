@@ -31,6 +31,9 @@ const (
 // when it exits on its own, and keeps its last output lines for the page.
 type scannerSupervisor struct {
 	logger *slog.Logger
+	// dataDir is the decoder's working folder (graywolf's data folder);
+	// its alert mail settings are written there.
+	dataDir string
 
 	mu        sync.Mutex
 	cancel    context.CancelFunc
@@ -51,7 +54,7 @@ type scannerStatus struct {
 }
 
 // scannerArgs builds the dec406_scan command line from the settings.
-func scannerArgs(c configstore.Dec406Config) []string {
+func scannerArgs(c configstore.Dec406Config, mailConfig string) []string {
 	mhz := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "M" }
 	args := []string{mhz(c.FreqStartMHz), mhz(c.FreqEndMHz)}
 	if c.Gain >= 0 || c.PPM != 0 {
@@ -60,17 +63,27 @@ func scannerArgs(c configstore.Dec406Config) []string {
 	if c.Station != "" {
 		args = append(args, "--station", c.Station)
 	}
-	return append(args, "--json", "udp://"+c.UDPAddr)
+	return append(args, "--json", "udp://"+c.UDPAddr, "--mail-config", mailConfig)
 }
 
-// scannerWorkDir is the dec406 tree the binary belongs to (its data/ folder
-// holds the mail settings): the parent of build/ for a build tree.
-func scannerWorkDir(path string) string {
-	dir := filepath.Dir(path)
-	if filepath.Base(dir) == "build" {
-		return filepath.Dir(dir)
+func (s *scannerSupervisor) mailConfigPath() string {
+	return filepath.Join(s.dataDir, "dec406-mail.txt")
+}
+
+// writeMailConfig writes the decoder's alert mail settings, readable by
+// graywolf only, or removes them when no SMTP server is set (the decoder
+// then runs with alerts off).
+func (s *scannerSupervisor) writeMailConfig(c configstore.Dec406Config) error {
+	path := s.mailConfigPath()
+	if c.SMTPServer == "" {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
 	}
-	return dir
+	text := fmt.Sprintf("smtp_serveur=%s\nutilisateur=%s\npassword=%s\ndestinataires=%s\n",
+		c.SMTPServer, c.SMTPUser, c.SMTPPassword, c.Recipients)
+	return os.WriteFile(path, []byte(text), 0o600)
 }
 
 func checkScannerPath(path string) error {
@@ -116,7 +129,11 @@ func (s *scannerSupervisor) apply(c configstore.Dec406Config) error {
 	if !c.Enabled || !c.ScannerEnabled {
 		return nil
 	}
-	if err := checkScannerPath(c.ScannerPath); err != nil {
+	err := checkScannerPath(c.ScannerPath)
+	if err == nil {
+		err = s.writeMailConfig(c)
+	}
+	if err != nil {
 		s.mu.Lock()
 		s.lastExit = err.Error()
 		s.mu.Unlock()
@@ -168,8 +185,9 @@ func (s *scannerSupervisor) loop(ctx context.Context, c configstore.Dec406Config
 }
 
 func (s *scannerSupervisor) runOnce(ctx context.Context, c configstore.Dec406Config) {
-	cmd := exec.Command(c.ScannerPath, scannerArgs(c)...)
-	cmd.Dir = scannerWorkDir(c.ScannerPath)
+	args := scannerArgs(c, s.mailConfigPath())
+	cmd := exec.Command(c.ScannerPath, args...)
+	cmd.Dir = s.dataDir
 	out, err := cmd.StdoutPipe()
 	if err == nil {
 		cmd.Stderr = cmd.Stdout
@@ -185,7 +203,7 @@ func (s *scannerSupervisor) runOnce(ctx context.Context, c configstore.Dec406Con
 	s.mu.Lock()
 	s.pid, s.startedAt = cmd.Process.Pid, time.Now()
 	s.mu.Unlock()
-	s.logger.Info("dec406_scan started", "pid", cmd.Process.Pid, "args", scannerArgs(c))
+	s.logger.Info("dec406_scan started", "pid", cmd.Process.Pid, "args", args)
 
 	read := make(chan struct{})
 	go func() {
