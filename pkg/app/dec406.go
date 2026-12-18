@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -213,6 +214,9 @@ func (a *App) dec406Component() namedComponent {
 					return fmt.Errorf("dec406 settings: %w", err)
 				}
 			}
+			// mail settings used to be written here for the decoder
+			os.Remove(filepath.Join(m.scanner.dataDir, "dec406-mail.txt"))
+			a.startDec406Mailer(ctx)
 			m.apply(c)
 			s := m.settings()
 			if s.Error != "" {

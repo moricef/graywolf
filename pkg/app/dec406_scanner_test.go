@@ -14,13 +14,13 @@ import (
 
 func TestScannerArgs(t *testing.T) {
 	c := configstore.Dec406Config{UDPAddr: "127.0.0.1:4060", FreqStartMHz: 406, FreqEndMHz: 406.1, Gain: -1}
-	want := []string{"406M", "406.1M", "--json", "udp://127.0.0.1:4060", "--mail-config", "m"}
-	if got := scannerArgs(c, "m"); !reflect.DeepEqual(got, want) {
+	want := []string{"406M", "406.1M", "--json", "udp://127.0.0.1:4060", "--alert-delivery", "json"}
+	if got := scannerArgs(c); !reflect.DeepEqual(got, want) {
 		t.Fatalf("auto gain: %v", got)
 	}
 	c.Gain, c.PPM, c.Station = 20, 3, "local"
-	want = []string{"406M", "406.1M", "20", "3", "--station", "local", "--json", "udp://127.0.0.1:4060", "--mail-config", "m"}
-	if got := scannerArgs(c, "m"); !reflect.DeepEqual(got, want) {
+	want = []string{"406M", "406.1M", "20", "3", "--station", "local", "--json", "udp://127.0.0.1:4060", "--alert-delivery", "json"}
+	if got := scannerArgs(c); !reflect.DeepEqual(got, want) {
 		t.Fatalf("gain and ppm: %v", got)
 	}
 }
@@ -49,10 +49,6 @@ func TestScannerStartsAndStops(t *testing.T) {
 	}
 	if !strings.Contains(s.log()[0], "udp://127.0.0.1:4060") {
 		t.Fatalf("log: %v", s.log())
-	}
-	st, err := os.Stat(filepath.Join(dir, "dec406-mail.txt"))
-	if err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("mail settings: %v %v", st, err)
 	}
 	c.ScannerEnabled = false
 	s.apply(c)
