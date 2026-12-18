@@ -542,6 +542,16 @@ type RXTConfig struct {
 	UpdatedAt       time.Time `json:"-"`
 }
 
+// Dec406Config switches on the reception of dec406_scan 406 MHz beacon
+// events (dec406_scan --json udp://UDPAddr). One row.
+type Dec406Config struct {
+	ID        uint32    `gorm:"primaryKey;autoIncrement" json:"-"`
+	Enabled   bool      `gorm:"not null;default:false" json:"enabled"`
+	UDPAddr   string    `gorm:"not null;default:'127.0.0.1:4060'" json:"udp_addr"`
+	CreatedAt time.Time `json:"-"`
+	UpdatedAt time.Time `json:"-"`
+}
+
 // TNC2Config is the operator-managed direct textual transceiver. A missing
 // row means the legacy command-line flags remain in force.
 type TNC2Config struct {

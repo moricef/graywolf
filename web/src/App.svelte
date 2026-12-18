@@ -43,6 +43,7 @@
   import RxtTelemetry from './routes/RxtTelemetry.svelte';
   import RxtSettings from './routes/RxtSettings.svelte';
   import Dec406 from './routes/Dec406.svelte';
+  import Dec406Settings from './routes/Dec406Settings.svelte';
   import Tnc2Settings from './routes/Tnc2Settings.svelte';
 
   const baseRoutes = {
@@ -76,6 +77,7 @@
     '/preferences/storage': StorageSettings,
     '/preferences/messages': MessagesSettings,
     '/preferences/rxt': RxtSettings,
+    '/preferences/406': Dec406Settings,
     '/preferences/tnc2': Tnc2Settings,
     '/about': About,
   };

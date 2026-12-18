@@ -64,8 +64,8 @@ func parseFlagsTo(args []string, w io.Writer) (Config, error) {
 	fs.StringVar(&cfg.TileCacheDir, "tile-cache-dir", cfg.TileCacheDir,
 		"directory for offline PMTiles cache (created on startup if missing)")
 	fs.StringVar(&cfg.HTTPAddr, "http", cfg.HTTPAddr, "HTTP listen address")
-	fs.StringVar(&cfg.Dec406UDP, "dec406-udp", "", "receive dec406_scan 406 MHz beacon events on this UDP address (for example 127.0.0.1:4060)")
-	fs.StringVar(&cfg.Dec406DBPath, "dec406-db", cfg.Dec406DBPath, "path to the dec406 406 MHz events database")
+	fs.StringVar(&cfg.Dec406UDP, "dec406-udp", "", "enable 406 MHz beacon reception on this UDP address at first start (then set in the web UI)")
+	fs.StringVar(&cfg.Dec406DBPath, "dec406-db", cfg.Dec406DBPath, "path to the dec406 406 MHz events database (default: next to -config)")
 	fs.StringVar(&cfg.RXTEndpoint, "rxt-endpoint", "", "LoRa APRS JSON stream endpoint (for example http://192.168.1.161/api/v1/aprs/stream)")
 	fs.StringVar(&cfg.TNC2TCP, "tnc2-tcp", "", "direct TNC2 transceiver host:port (receive-only until TX is explicitly configured)")
 	fs.StringVar(&cfg.TNC2SerialDevice, "tnc2-serial", "", "direct TNC2 transceiver serial device")

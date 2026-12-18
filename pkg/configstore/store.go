@@ -170,6 +170,7 @@ func (s *Store) Migrate() error {
 		&StationConfig{},
 		&UpdatesConfig{},
 		&RXTConfig{},
+		&Dec406Config{},
 		&TNC2Config{},
 		&DXSettings{},
 		&DXRecord{},
