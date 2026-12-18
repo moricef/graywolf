@@ -32,6 +32,7 @@
     { path: '/actions', label: 'Actions', svgIcon: 'zap' },
     { path: '/logs', label: 'APRS Logs', svgIcon: 'logs' },
     { path: '/rxt', label: 'RXT Telemetry', svgIcon: 'rxt' },
+    { path: '/406', label: '406 MHz', icon: 'radio-tower' },
     { path: '/system-logs', label: 'System Logs', svgIcon: 'system-logs' },
   ];
 

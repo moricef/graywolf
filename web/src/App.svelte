@@ -42,6 +42,7 @@
   import Actions from './routes/Actions.svelte';
   import RxtTelemetry from './routes/RxtTelemetry.svelte';
   import RxtSettings from './routes/RxtSettings.svelte';
+  import Dec406 from './routes/Dec406.svelte';
   import Tnc2Settings from './routes/Tnc2Settings.svelte';
 
   const baseRoutes = {
@@ -68,6 +69,7 @@
     '/position-log': PositionLog,
     '/logs': Logs,
     '/rxt': RxtTelemetry,
+    '/406': Dec406,
     '/system-logs': SystemLogs,
     '/preferences': Preferences,
     '/preferences/maps': MapsSettings,
