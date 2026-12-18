@@ -773,6 +773,9 @@ func (a *App) wireServicesInner(ctx context.Context) error {
 		})
 	}
 	a.rxtTelemetry = rxttelemetry.NewCollection(rxtSources, nil, a.logger)
+	if err := a.wireDec406(); err != nil {
+		return err
+	}
 	a.rxtTelemetry.SetResumeHandler(func(state rxttelemetry.ResumeState) error {
 		return a.store.UpdateRXTResume(context.Background(), state.Endpoint, state.EventID, state.BootID, state.Supported)
 	})
@@ -823,6 +826,7 @@ func (a *App) wireServicesInner(ctx context.Context) error {
 		// time; this component owns only the start/stop semantics.
 		a.actionsComponent(),
 		a.rxtTelemetryComponent(),
+		a.dec406Component(),
 		a.httpComponent(),
 		a.pprofComponent(),
 	}
@@ -1635,6 +1639,7 @@ func (a *App) wireHTTP(ctx context.Context) error {
 	webapi.RegisterDX(apiSrv, apiMux, a.configureDX, a.sendDXReport, a.clearDXRecords)
 	webapi.RegisterPosition(apiSrv, apiMux, a.stationPos)
 	webapi.RegisterRXT(apiSrv, apiMux, a.rxtTelemetry, a.stationCache, a.store)
+	a.registerDec406(apiMux)
 	webapi.RegisterTNC2TX(apiSrv, apiMux, a.submitTNC2TX)
 	apiSrv.SetRadioOTATNC2Device(func() string { cfg, _, _ := a.tnc2Settings(); return cfg.SerialDevice })
 	webapi.RegisterTNC2Config(apiMux, func() webapi.TNC2ConfigStatus {

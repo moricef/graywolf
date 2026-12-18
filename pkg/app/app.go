@@ -155,6 +155,7 @@ type App struct {
 	// cached Snapshot.
 	updatesChecker  *updatescheck.Checker
 	rxtTelemetry    *rxttelemetry.Collection
+	dec406          *dec406Module
 	rxtWG           sync.WaitGroup
 	tnc2WG          sync.WaitGroup
 	tnc2Mu          sync.RWMutex

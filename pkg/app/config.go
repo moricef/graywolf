@@ -27,6 +27,10 @@ type Config struct {
 	// APRS packets and radio metadata from it; legacy /rxt.json URLs remain
 	// supported for link telemetry only.
 	RXTEndpoint string
+	// Dec406UDP is the UDP address on which dec406_scan --json events are
+	// received (empty: the 406 MHz module is off); Dec406DBPath their database.
+	Dec406UDP    string
+	Dec406DBPath string
 	// Optional direct TNC2 transceiver connection. TCP and serial may both
 	// be configured; they use the same textual packet parser. No RF output
 	// is enabled merely by setting either receive connection.
@@ -140,6 +144,7 @@ func DefaultConfig() Config {
 	return Config{
 		DBPath:          defaultDBPath(),
 		HistoryDBPath:   defaultHistoryDBPath(),
+		Dec406DBPath:    "./graywolf-dec406.db",
 		TileCacheDir:    defaultTileCacheDir(),
 		HTTPAddr:        "127.0.0.1:8080",
 		ShutdownTimeout: 10 * time.Second,
