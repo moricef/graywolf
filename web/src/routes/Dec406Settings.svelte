@@ -40,7 +40,7 @@
         fetch('/api/dec406-scanner/log', { credentials: 'same-origin' }),
       ]);
       if (s.ok) status = await s.json();
-      if (l.ok) log = await l.json();
+      if (l.ok) log = (await l.json()) ?? [];
     } catch {
       // the next refresh will tell
     }

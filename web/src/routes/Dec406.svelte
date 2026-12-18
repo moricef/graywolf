@@ -21,7 +21,7 @@
 {/if}
 <!-- ?hex=… (from the Live Map) opens that beacon's card -->
 <!-- the map tab and "voir sur la carte" open the Live Map (406 MHz Beacons layer) -->
-<Dec406App apiBase="/api/dec406" useHash={false} initialHex={new URLSearchParams($querystring || '').get('hex')}
+<Dec406App apiBase="/api/dec406" useHash={false} alarm={false} initialHex={new URLSearchParams($querystring || '').get('hex')}
            onmap={(hex) => push(hex ? `/map?dec406=${encodeURIComponent(hex)}` : '/map')} />
 
 <style>

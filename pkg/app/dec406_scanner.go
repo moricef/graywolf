@@ -113,7 +113,7 @@ func (s *scannerSupervisor) addLine(line string) {
 func (s *scannerSupervisor) log() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]string(nil), s.lines...)
+	return append([]string{}, s.lines...)
 }
 
 func (s *scannerSupervisor) status() scannerStatus {

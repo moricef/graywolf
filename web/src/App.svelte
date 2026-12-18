@@ -44,6 +44,7 @@
   import RxtSettings from './routes/RxtSettings.svelte';
   import Dec406 from './routes/Dec406.svelte';
   import Dec406Settings from './routes/Dec406Settings.svelte';
+  import Dec406Alarm from './components/Dec406Alarm.svelte';
   import Tnc2Settings from './routes/Tnc2Settings.svelte';
 
   const baseRoutes = {
@@ -177,6 +178,7 @@
   <Router {routes} />
 {:else if authChecked}
   <ServerUpdatedBanner {navigationHidden} />
+  <Dec406Alarm />
   <div class="app-layout">
     <div class="app-navigation" class:hidden={navigationHidden}>
       <Sidebar />
