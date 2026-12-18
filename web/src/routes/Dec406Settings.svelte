@@ -5,13 +5,41 @@
 
   let enabled = $state(false);
   let udpAddr = $state('127.0.0.1:4060');
+  let scannerEnabled = $state(false);
+  let scannerPath = $state('');
+  let freqStart = $state(406.0);
+  let freqEnd = $state(406.1);
+  let gainAuto = $state(true);
+  let gain = $state(20);
+  let ppm = $state(0);
+  let station = $state('');
+  let log = $state([]);
+  let timer;
   let status = $state(null);
   let loading = $state(true);
   let saving = $state(false);
   let error = $state('');
   let saved = $state(false);
 
-  onMount(load);
+  onMount(() => {
+    load();
+    timer = setInterval(refresh, 3000);
+    return () => clearInterval(timer);
+  });
+
+  // status and decoder output only: the form is left as the user edits it
+  async function refresh() {
+    try {
+      const [s, l] = await Promise.all([
+        fetch('/api/dec406-settings', { credentials: 'same-origin' }),
+        fetch('/api/dec406-scanner/log', { credentials: 'same-origin' }),
+      ]);
+      if (s.ok) status = await s.json();
+      if (l.ok) log = await l.json();
+    } catch {
+      // the next refresh will tell
+    }
+  }
 
   async function load() {
     try {
@@ -30,6 +58,14 @@
     status = body;
     enabled = body.enabled;
     udpAddr = body.udp_addr;
+    scannerEnabled = body.scanner_enabled;
+    scannerPath = body.scanner_path;
+    freqStart = body.freq_start_mhz;
+    freqEnd = body.freq_end_mhz;
+    gainAuto = body.gain < 0;
+    if (body.gain >= 0) gain = body.gain;
+    ppm = body.ppm;
+    station = body.station;
   }
 
   async function save() {
@@ -40,12 +76,23 @@
         method: 'PUT',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled, udp_addr: udpAddr.trim() }),
+        body: JSON.stringify({
+          enabled: enabled || scannerEnabled,
+          udp_addr: udpAddr.trim(),
+          scanner_enabled: scannerEnabled,
+          scanner_path: scannerPath.trim(),
+          freq_start_mhz: Number(freqStart),
+          freq_end_mhz: Number(freqEnd),
+          gain: gainAuto ? -1 : Number(gain),
+          ppm: Number(ppm),
+          station: station.trim(),
+        }),
       });
       if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
       show(await response.json());
       error = '';
       saved = true;
+      setTimeout(refresh, 1500);
     } catch (err) {
       error = `Unable to save the 406 MHz settings: ${err?.message || err}`;
     } finally {
@@ -73,22 +120,62 @@
   </form>
 </Box>
 
+<Box title="Decoder">
+  <form class="config" onsubmit={(event) => { event.preventDefault(); save(); }}>
+    <label class="check">
+      <input type="checkbox" bind:checked={scannerEnabled} disabled={loading} />
+      Run the dec406_scan decoder from graywolf
+    </label>
+    <label for="dec406-path">dec406_scan program</label>
+    <Input id="dec406-path" bind:value={scannerPath} disabled={loading} placeholder="/home/user/dec406/build/dec406_scan" />
+    <div class="row">
+      <div><label for="dec406-f1">Band start (MHz)</label><Input id="dec406-f1" type="number" step="0.001" bind:value={freqStart} disabled={loading} /></div>
+      <div><label for="dec406-f2">Band end (MHz)</label><Input id="dec406-f2" type="number" step="0.001" bind:value={freqEnd} disabled={loading} /></div>
+    </div>
+    <div class="row">
+      <div>
+        <label class="check"><input type="checkbox" bind:checked={gainAuto} disabled={loading} /> Automatic gain</label>
+        {#if !gainAuto}<Input type="number" bind:value={gain} disabled={loading} />{/if}
+      </div>
+      <div><label for="dec406-ppm">Frequency correction (ppm)</label><Input id="dec406-ppm" type="number" bind:value={ppm} disabled={loading} /></div>
+    </div>
+    <label for="dec406-station">Station name</label>
+    <Input id="dec406-station" bind:value={station} disabled={loading} placeholder="e.g. F4XXX-home" />
+    <div class="actions">
+      <Button variant="primary" type="submit" disabled={loading || saving}>{saving ? 'Saving…' : 'Save'}</Button>
+    </div>
+    <p class="hint">Turning the decoder on also turns reception on. Mail alerts use the data/config_mail.txt of the dec406 folder.</p>
+  </form>
+</Box>
+
 <Box title="Status">
   {#if !status?.enabled}
-    <p class="hint">Off.</p>
+    <p class="hint">Reception off.</p>
   {:else if status.listening}
     <p class="healthy">Listening on {status.udp_addr}.</p>
   {:else}
     <p class="failed">Not listening on {status.udp_addr}: {status.error}</p>
   {/if}
-  <p class="hint">Start the decoder with:</p>
-  <pre>dec406_scan 406.0M 406.1M --station NAME --json udp://{udpAddr.trim() || '127.0.0.1:4060'}</pre>
-  <p class="hint">The beacons then appear on the 406 MHz page.</p>
+  {#if status?.scanner_enabled}
+    {#if status.scanner?.running}
+      <p class="healthy">Decoder running (pid {status.scanner.pid}) since {new Date(status.scanner.started_at).toLocaleString()}{status.scanner.restarts ? `, restarted ${status.scanner.restarts} time(s)` : ''}.</p>
+    {:else}
+      <p class="failed">Decoder not running{status.scanner?.last_exit ? `: ${status.scanner.last_exit}` : ''}.</p>
+    {/if}
+  {:else}
+    <p class="hint">Decoder not run by graywolf.</p>
+  {/if}
+  {#if log.length}
+    <p class="hint">Decoder output (last {log.length} lines):</p>
+    <pre class="log">{log.slice(-40).join('\n')}</pre>
+  {/if}
 </Box>
 
 <style>
-  .config { display: grid; gap: 8px; max-width: 420px; }
+  .config { display: grid; gap: 8px; max-width: 520px; }
   .check { display: flex; align-items: center; gap: 8px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .log { max-height: 320px; overflow-y: auto; white-space: pre-wrap; font-size: 12px; }
   .actions { display: flex; justify-content: flex-end; }
   .hint, .saved { margin: 4px 0 0; font-size: 13px; color: var(--text-muted); }
   .saved, .healthy { color: #2fbf71; }

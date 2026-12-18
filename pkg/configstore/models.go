@@ -545,11 +545,19 @@ type RXTConfig struct {
 // Dec406Config switches on the reception of dec406_scan 406 MHz beacon
 // events (dec406_scan --json udp://UDPAddr). One row.
 type Dec406Config struct {
-	ID        uint32    `gorm:"primaryKey;autoIncrement" json:"-"`
-	Enabled   bool      `gorm:"not null;default:false" json:"enabled"`
-	UDPAddr   string    `gorm:"not null;default:'127.0.0.1:4060'" json:"udp_addr"`
-	CreatedAt time.Time `json:"-"`
-	UpdatedAt time.Time `json:"-"`
+	ID      uint32 `gorm:"primaryKey;autoIncrement" json:"-"`
+	Enabled bool   `gorm:"not null;default:false" json:"enabled"`
+	UDPAddr string `gorm:"not null;default:'127.0.0.1:4060'" json:"udp_addr"`
+	// The decoder graywolf starts itself (dec406_scan), sending to UDPAddr.
+	ScannerEnabled bool      `gorm:"not null;default:false" json:"scanner_enabled"`
+	ScannerPath    string    `gorm:"not null;default:''" json:"scanner_path"`
+	FreqStartMHz   float64   `gorm:"column:freq_start_mhz;not null;default:406.0" json:"freq_start_mhz"`
+	FreqEndMHz     float64   `gorm:"column:freq_end_mhz;not null;default:406.1" json:"freq_end_mhz"`
+	Gain           int       `gorm:"not null;default:-1" json:"gain"` // -1: automatic
+	PPM            int       `gorm:"not null;default:0" json:"ppm"`
+	Station        string    `gorm:"not null;default:''" json:"station"`
+	CreatedAt      time.Time `json:"-"`
+	UpdatedAt      time.Time `json:"-"`
 }
 
 // TNC2Config is the operator-managed direct textual transceiver. A missing

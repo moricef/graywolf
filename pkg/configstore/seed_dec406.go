@@ -16,7 +16,7 @@ const DefaultDec406UDPAddr = "127.0.0.1:4060"
 func (s *Store) GetDec406Config(ctx context.Context) (c Dec406Config, found bool, err error) {
 	err = s.db.WithContext(ctx).Order("id").First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Dec406Config{UDPAddr: DefaultDec406UDPAddr}, false, nil
+		return Dec406Config{UDPAddr: DefaultDec406UDPAddr, FreqStartMHz: 406.0, FreqEndMHz: 406.1, Gain: -1}, false, nil
 	}
 	if c.UDPAddr == "" {
 		c.UDPAddr = DefaultDec406UDPAddr
@@ -32,12 +32,19 @@ func (s *Store) SaveDec406Config(ctx context.Context, c Dec406Config) error {
 	db := s.db.WithContext(ctx)
 	var existing Dec406Config
 	err := db.Order("id").First(&existing).Error
+	c.ScannerPath = strings.TrimSpace(c.ScannerPath)
+	c.Station = strings.TrimSpace(c.Station)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return db.Create(&Dec406Config{Enabled: c.Enabled, UDPAddr: c.UDPAddr}).Error
+		c.ID = 0
+		return db.Create(&c).Error
 	}
 	if err != nil {
 		return err
 	}
-	return db.Model(&Dec406Config{}).Where("id = ?", existing.ID).
-		Updates(map[string]any{"enabled": c.Enabled, "udp_addr": c.UDPAddr}).Error
+	return db.Model(&Dec406Config{}).Where("id = ?", existing.ID).Updates(map[string]any{
+		"enabled": c.Enabled, "udp_addr": c.UDPAddr,
+		"scanner_enabled": c.ScannerEnabled, "scanner_path": c.ScannerPath,
+		"freq_start_mhz": c.FreqStartMHz, "freq_end_mhz": c.FreqEndMHz,
+		"gain": c.Gain, "ppm": c.PPM, "station": c.Station,
+	}).Error
 }

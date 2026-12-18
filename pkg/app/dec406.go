@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"sync"
 
@@ -28,17 +29,21 @@ type dec406Module struct {
 	store  *engine.Store
 	broker *engine.Broker
 
+	scanner *scannerSupervisor
+
 	mu      sync.Mutex
 	udp     io.Closer
 	cfg     configstore.Dec406Config
 	lastErr string
 }
 
+// dec406Settings is the settings page's view: the stored settings, the
+// UDP listener state and the decoder process state.
 type dec406Settings struct {
-	Enabled   bool   `json:"enabled"`
-	UDPAddr   string `json:"udp_addr"`
-	Listening bool   `json:"listening"`
-	Error     string `json:"error,omitempty"`
+	configstore.Dec406Config
+	Listening bool          `json:"listening"`
+	Error     string        `json:"error,omitempty"`
+	Scanner   scannerStatus `json:"scanner"`
 }
 
 func (a *App) wireDec406() error {
@@ -60,13 +65,22 @@ func (a *App) wireDec406() error {
 		db.Close()
 		return fmt.Errorf("dec406 database %s: %w", path, err)
 	}
-	a.dec406 = &dec406Module{db: db, store: store, broker: broker}
+	a.dec406 = &dec406Module{db: db, store: store, broker: broker,
+		scanner: &scannerSupervisor{logger: a.logger}}
 	return nil
 }
 
-// apply stops the UDP listener and starts it again on the saved address
-// if the module is enabled.
+// apply restarts the UDP listener, then the decoder, with c.
 func (m *dec406Module) apply(c configstore.Dec406Config) {
+	m.applyListener(c)
+	if err := m.scanner.apply(c); err != nil {
+		m.mu.Lock()
+		m.lastErr = "decoder: " + err.Error()
+		m.mu.Unlock()
+	}
+}
+
+func (m *dec406Module) applyListener(c configstore.Dec406Config) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.udp != nil {
@@ -88,8 +102,30 @@ func (m *dec406Module) apply(c configstore.Dec406Config) {
 
 func (m *dec406Module) settings() dec406Settings {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return dec406Settings{Enabled: m.cfg.Enabled, UDPAddr: m.cfg.UDPAddr, Listening: m.udp != nil, Error: m.lastErr}
+	s := dec406Settings{Dec406Config: m.cfg, Listening: m.udp != nil, Error: m.lastErr}
+	m.mu.Unlock()
+	s.Scanner = m.scanner.status()
+	if s.ScannerPath == "" {
+		if p, err := exec.LookPath("dec406_scan"); err == nil {
+			s.ScannerPath = p
+		}
+	}
+	return s
+}
+
+func validDec406(c configstore.Dec406Config) error {
+	if _, err := net.ResolveUDPAddr("udp", c.UDPAddr); err != nil {
+		return fmt.Errorf("invalid UDP address: %w", err)
+	}
+	if c.FreqStartMHz < 24 || c.FreqEndMHz > 1800 || c.FreqEndMHz <= c.FreqStartMHz || c.FreqEndMHz-c.FreqStartMHz > 2 {
+		return fmt.Errorf("invalid band %g-%g MHz (start < end, at most 2 MHz wide)", c.FreqStartMHz, c.FreqEndMHz)
+	}
+	if c.Enabled && c.ScannerEnabled {
+		if err := checkScannerPath(c.ScannerPath); err != nil {
+			return fmt.Errorf("decoder: %w", err)
+		}
+	}
+	return nil
 }
 
 func (a *App) registerDec406(apiMux *http.ServeMux) {
@@ -102,17 +138,16 @@ func (a *App) registerDec406(apiMux *http.ServeMux) {
 		writeDec406JSON(w, http.StatusOK, m.settings())
 	})
 	apiMux.HandleFunc("PUT /api/dec406-settings", func(w http.ResponseWriter, r *http.Request) {
-		var body dec406Settings
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+		var c configstore.Dec406Config
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&c); err != nil {
 			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		c := configstore.Dec406Config{Enabled: body.Enabled, UDPAddr: body.UDPAddr}
 		if c.UDPAddr == "" {
 			c.UDPAddr = configstore.DefaultDec406UDPAddr
 		}
-		if _, err := net.ResolveUDPAddr("udp", c.UDPAddr); err != nil {
-			http.Error(w, "invalid UDP address: "+err.Error(), http.StatusBadRequest)
+		if err := validDec406(c); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		if err := a.store.SaveDec406Config(r.Context(), c); err != nil {
@@ -120,8 +155,11 @@ func (a *App) registerDec406(apiMux *http.ServeMux) {
 			return
 		}
 		m.apply(c)
-		a.logger.Info("dec406 settings", "enabled", c.Enabled, "udp", c.UDPAddr)
+		a.logger.Info("dec406 settings", "enabled", c.Enabled, "udp", c.UDPAddr, "decoder", c.ScannerEnabled)
 		writeDec406JSON(w, http.StatusOK, m.settings())
+	})
+	apiMux.HandleFunc("GET /api/dec406-scanner/log", func(w http.ResponseWriter, _ *http.Request) {
+		writeDec406JSON(w, http.StatusOK, m.scanner.log())
 	})
 }
 
