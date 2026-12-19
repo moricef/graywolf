@@ -20,7 +20,8 @@ import (
 const (
 	scannerLogLines     = 300
 	scannerRestartDelay = 10 * time.Second
-	scannerStopGrace    = 5 * time.Second
+	// a frame being decoded is finished first: 4 s seen on Windows 11
+	scannerStopGrace = 15 * time.Second
 	// time left to the SDR dongle after a stop (USB reset) before the next
 	// decoder opens it; started at once, the new one failed to read it
 	scannerReopenDelay = 2 * time.Second
