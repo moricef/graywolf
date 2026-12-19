@@ -1,12 +1,17 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
-// The 406 MHz page comes from a dec406-web checkout (DEC406_UI, default: the
-// author's tree); svelte and maplibre-gl are deduplicated so it shares
-// graywolf's copies instead of bundling its own.
-const dec406UI = process.env.DEC406_UI ||
-  fileURLToPath(new URL('../../../COSPAS-SARSAT/balise_406MHz/dec406_V10.2/dec406-web/ui/src', import.meta.url));
+// The 406 MHz page comes from the dec406-web Go module, at the version that
+// go.mod pins for the server side. DEC406_UI points to a working copy's
+// dec406-web/ui/src instead. svelte and maplibre-gl are deduplicated so it
+// shares graywolf's copies.
+const dec406UI = process.env.DEC406_UI || (() => {
+  const module = 'github.com/moricef/dec406/dec406-web';
+  execFileSync('go', ['mod', 'download', module], { cwd: '..' });
+  const dir = execFileSync('go', ['list', '-m', '-f', '{{.Dir}}', module], { cwd: '..', encoding: 'utf8' });
+  return `${dir.trim()}/ui/src`;
+})();
 
 export default defineConfig({
   plugins: [svelte()],

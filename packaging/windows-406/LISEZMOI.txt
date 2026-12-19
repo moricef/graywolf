@@ -1,0 +1,21 @@
+Graywolf + dec406 pour Windows 10/11, 64 bits
+
+1. Décompresser le zip dans un dossier (pas directement dans le zip).
+2. Brancher la clé RTL-SDR. La première fois seulement, installer son pilote
+   WinUSB avec Zadig (https://zadig.akeo.ie), interface "Bulk-In, Interface 0".
+3. Double-cliquer sur Graywolf-406.bat. La page s'ouvre dans le navigateur.
+   Au premier démarrage, créer un compte : il reste sur ce PC.
+4. Dans Settings > 406 MHz, partie Decoder, cocher
+   "Run the dec406_scan decoder from graywolf", donner un nom de station,
+   laisser le chemin du programme vide, puis Save.
+5. Les balises arrivent dans le menu 406 MHz et sur la Live Map.
+
+Arrêter : fermer la fenêtre noire.
+Courriels d'alerte : Settings > 406 MHz, partie Alert mails.
+Données (compte, réglages, balises) : %LOCALAPPDATA%\graywolf-406
+Désinstaller : supprimer le dossier décompressé et le dossier de données.
+
+Version expérimentale. Sources : https://github.com/moricef/graywolf (branche
+feature/dec406, GPL v2) et https://github.com/moricef/dec406 (MIT).
+librtlsdr (GPL v2 ou ultérieure) et libusb (LGPL v2.1) viennent de MSYS2 :
+https://packages.msys2.org, paquets rtl-sdr 2.0.2 et libusb 1.0.30.
