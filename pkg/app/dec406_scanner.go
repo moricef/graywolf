@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/chrissnell/graywolf/pkg/configstore"
@@ -62,7 +62,23 @@ func scannerArgs(c configstore.Dec406Config) []string {
 		args = append(args, "--station", c.Station)
 	}
 	// alerts come back as JSON events; graywolf sends the mails
-	return append(args, "--json", "udp://"+c.UDPAddr, "--alert-delivery", "json")
+	return append(args, "--json", "udp://"+c.UDPAddr, "--alert-delivery", "json", "--stop-on-eof")
+}
+
+// findScanner looks for the installed decoder: next to graywolf (a Windows
+// installation folder is not in the PATH), then in the PATH.
+func findScanner() (string, error) {
+	name := "dec406_scan"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if self, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(self), name)
+		if checkScannerPath(p) == nil {
+			return p, nil
+		}
+	}
+	return exec.LookPath(name)
 }
 
 func checkScannerPath(path string) error {
@@ -164,6 +180,10 @@ func (s *scannerSupervisor) runOnce(ctx context.Context, c configstore.Dec406Con
 	cmd := exec.Command(c.ScannerPath, args...)
 	cmd.Dir = s.dataDir
 	out, err := cmd.StdoutPipe()
+	var stdin io.Closer
+	if err == nil {
+		stdin, err = cmd.StdinPipe()
+	}
 	if err == nil {
 		cmd.Stderr = cmd.Stdout
 		err = cmd.Start()
@@ -195,8 +215,9 @@ func (s *scannerSupervisor) runOnce(ctx context.Context, c configstore.Dec406Con
 	select {
 	case werr = <-exited:
 	case <-ctx.Done():
-		// SIGINT lets dec406_scan stop the radio and flush its JSON output.
-		_ = cmd.Process.Signal(syscall.SIGINT)
+		// --stop-on-eof: closing its stdin lets dec406_scan stop the radio and
+		// flush its JSON output, on Windows too, where SIGINT cannot be sent.
+		_ = stdin.Close()
 		select {
 		case werr = <-exited:
 		case <-time.After(scannerStopGrace):

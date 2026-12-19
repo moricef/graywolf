@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -109,7 +108,7 @@ func (m *dec406Module) settings() dec406Settings {
 	m.mu.Unlock()
 	s.Scanner = m.scanner.status()
 	if s.ScannerPath == "" {
-		if p, err := exec.LookPath("dec406_scan"); err == nil {
+		if p, err := findScanner(); err == nil {
 			s.ScannerPath = p
 		}
 	}
@@ -166,7 +165,7 @@ func (a *App) registerDec406(apiMux *http.ServeMux) {
 			c.SMTPPassword = old.SMTPPassword
 		}
 		if c.ScannerPath == "" {
-			if p, err := exec.LookPath("dec406_scan"); err == nil {
+			if p, err := findScanner(); err == nil {
 				c.ScannerPath = p
 			}
 		}

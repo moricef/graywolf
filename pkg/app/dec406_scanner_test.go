@@ -14,22 +14,22 @@ import (
 
 func TestScannerArgs(t *testing.T) {
 	c := configstore.Dec406Config{UDPAddr: "127.0.0.1:4060", FreqStartMHz: 406, FreqEndMHz: 406.1, Gain: -1}
-	want := []string{"406M", "406.1M", "--json", "udp://127.0.0.1:4060", "--alert-delivery", "json"}
+	want := []string{"406M", "406.1M", "--json", "udp://127.0.0.1:4060", "--alert-delivery", "json", "--stop-on-eof"}
 	if got := scannerArgs(c); !reflect.DeepEqual(got, want) {
 		t.Fatalf("auto gain: %v", got)
 	}
 	c.Gain, c.PPM, c.Station = 20, 3, "local"
-	want = []string{"406M", "406.1M", "20", "3", "--station", "local", "--json", "udp://127.0.0.1:4060", "--alert-delivery", "json"}
+	want = []string{"406M", "406.1M", "20", "3", "--station", "local", "--json", "udp://127.0.0.1:4060", "--alert-delivery", "json", "--stop-on-eof"}
 	if got := scannerArgs(c); !reflect.DeepEqual(got, want) {
 		t.Fatalf("gain and ppm: %v", got)
 	}
 }
 
-// A fake decoder: prints its arguments, then waits for SIGINT.
+// A fake decoder: prints its arguments, then waits for its stdin to close.
 func TestScannerStartsAndStops(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "dec406_scan")
-	script := "#!/bin/sh\necho args \"$@\"\ntrap 'echo stopped; exit 0' INT\nwhile :; do sleep 0.1; done\n"
+	script := "#!/bin/sh\necho args \"$@\"\ncat >/dev/null\necho stopped\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
