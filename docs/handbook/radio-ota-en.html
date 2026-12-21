@@ -57,7 +57,7 @@
 <p class="warn">A board in eco mode ignores update commands. Send it <code>EM=OFF</code> first, then wait for its answer in the Graywolf conversation: <code>DigiEcoMode:OFF</code>, or <code>DigiEcoMode was OFF</code> if it already was. After <code>DigiEcoMode:OFF</code>, the board saves its configuration and restarts; wait for that restart. Without an answer, the board’s state is unconfirmed: the command may have been received but rejected, or its reply may have been lost. Resolve this before starting the update.</p>
 
 <h2 id="preparation-order">2. Settings to save once</h2>
-<p>Open <b>Messages</b>, then the <b>target's</b> conversation (not a relay's), the command panel and <b>Update firmware over LoRa</b>. Click <b>View / edit radio settings</b>.</p>
+<p>Open <b>Messages</b>, then the <b>target's</b> conversation (not a relay's), the command panel and <b>Update firmware over LoRa</b>. This opens the window titled <b>Firmware update over LoRa · STATION</b>, called the <b>OTA window</b> in this guide. Click <b>View / edit radio settings</b>.</p>
 <figure><img src="assets/radio-ota/01-settings.png" alt="Target model, controller USB port, first relay and further relays."><figcaption>Target model, controller USB port, first relay and further relays.</figcaption></figure>
 <table>
 <tr><th>Field</th><th>Enter</th></tr>
@@ -144,10 +144,11 @@
 </section>
 <section style="break-inside:avoid">
 <h2 id="signed-images">Operator-signed images</h2>
+<p class="note">Signing requires Graywolf <b>rxt-7cac73b8</b> (15 December 2026) or later: earlier versions have no <b>Operator signing key</b> section.</p>
 <p>A station can require every image it receives over radio to be signed with the operator’s key, whichever station supplies the bytes (controller, relay or depot). The command key still authenticates Graywolf; the signature authorises the image itself.</p>
 <h3 id="create-signing-key">Create and back up the key, once</h3>
 <ol>
-<li>In any OTA window, open <b>Operator signing key</b>, choose a <b>Key id</b> (1 to 255), then <b>Create signing key</b>.</li>
+<li>In any OTA window, below the firmware file, click the folded line <b>Operator signing key · none</b> to unfold it (it is not a button), choose a <b>Key id</b> (1 to 255), then <b>Create signing key</b>.</li>
 <li>Click <b>Export backup</b> at once and keep <code>graywolf-ota-signing-key.json</code> with your keys, offline. It holds the secret key. Without it, losing the key means visiting every station that requires it.</li>
 <li>On another Graywolf, <b>Restore a backup</b> installs the same key. Graywolf never replaces an existing key: remove it first with <b>Remove from Graywolf</b>.</li>
 </ol>

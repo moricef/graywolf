@@ -57,7 +57,7 @@
 <p class="warn">Une carte en mode éco ignore les commandes de mise à jour. Lui envoyer <code>EM=OFF</code> avant de commencer, puis attendre sa réponse dans la conversation Graywolf : <code>DigiEcoMode:OFF</code>, ou <code>DigiEcoMode was OFF</code> si elle l'était déjà. Après <code>DigiEcoMode:OFF</code>, la carte enregistre sa configuration et redémarre ; attendre ce redémarrage. Sans réponse, l’état de la carte n’est pas confirmé : elle peut avoir reçu la commande mais l’avoir refusée, ou sa réponse peut avoir été perdue. Résoudre ce point avant de lancer la mise à jour.</p>
 
 <h2 id="ordre-preparation">2. Réglages à enregistrer une fois</h2>
-<p>Ouvrir <b>Messages</b>, puis la conversation de la <b>cible</b> (pas celle d'un relais), le panneau des commandes et <b>Update firmware over LoRa</b>. Cliquer sur <b>View / edit radio settings</b>.</p>
+<p>Ouvrir <b>Messages</b>, puis la conversation de la <b>cible</b> (pas celle d'un relais), le panneau des commandes et <b>Update firmware over LoRa</b>. La fenêtre qui s’ouvre, intitulée <b>Firmware update over LoRa · STATION</b>, est appelée <b>fenêtre OTA</b> dans ce guide. Cliquer sur <b>View / edit radio settings</b>.</p>
 <figure><img src="assets/radio-ota/01-settings.png" alt="Modèle de la cible, port USB du contrôleur, premier relais et relais suivants."><figcaption>Modèle de la cible, port USB du contrôleur, premier relais et relais suivants.</figcaption></figure>
 <table>
 <tr><th>Champ</th><th>À renseigner</th></tr>
@@ -144,10 +144,11 @@
 </section>
 <section style="break-inside:avoid">
 <h2 id="images-signees">Images signées par l’opérateur</h2>
+<p class="note">La signature demande Graywolf <b>rxt-7cac73b8</b> (15 décembre 2026) ou plus récent : les versions antérieures n’ont pas de section <b>Operator signing key</b>.</p>
 <p>Une station peut exiger que chaque image reçue par radio soit signée par la clé de l’opérateur, quelle que soit la station qui fournit les octets (contrôleur, relais ou dépôt). La clé de commande authentifie toujours Graywolf ; la signature autorise l’image elle-même.</p>
 <h3 id="creer-cle-signature">Créer et sauvegarder la clé, une seule fois</h3>
 <ol>
-<li>Dans n’importe quelle fenêtre OTA, ouvrir <b>Operator signing key</b>, choisir un <b>Key id</b> (1 à 255), puis <b>Create signing key</b>.</li>
+<li>Dans n’importe quelle fenêtre OTA, sous le fichier firmware, cliquer sur la ligne repliée <b>Operator signing key · none</b> pour la déplier (ce n’est pas un bouton), choisir un <b>Key id</b> (1 à 255), puis <b>Create signing key</b>.</li>
 <li>Cliquer aussitôt sur <b>Export backup</b> et ranger le fichier <code>graywolf-ota-signing-key.json</code> avec vos clés, hors ligne. Il contient la clé secrète. Sans lui, la perte de la clé oblige à intervenir sur place sur chaque station qui l’exige.</li>
 <li>Sur un autre poste Graywolf, <b>Restore a backup</b> réinstalle la même clé. Graywolf ne remplace jamais une clé existante : la supprimer d’abord avec <b>Remove from Graywolf</b>.</li>
 </ol>

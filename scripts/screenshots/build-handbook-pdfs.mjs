@@ -28,7 +28,8 @@ try {
         a.setAttribute('href', GUIDES[name] ? PUBLIC + GUIDES[name] : new URL(href, PUBLIC).href);
         if (hash && !GUIDES[name]) a.setAttribute('href', a.getAttribute('href').split('#')[0] + '#' + hash);
       }
-      return [...document.querySelectorAll('a[href]')].map(a => a.href).filter(u => u.startsWith('file:'));
+      // Same-page anchors become internal PDF links, not file paths.
+      return [...document.querySelectorAll('a[href]')].filter(a => !a.getAttribute('href').startsWith('#')).map(a => a.href).filter(u => u.startsWith('file:'));
     }, { PUBLIC, GUIDES });
     if (leaked.length) throw new Error(`${html}: local links remain: ${leaked.join(', ')}`);
     await page.pdf({ path: resolve('docs/handbook', pdf), format: 'A4', printBackground: true });
