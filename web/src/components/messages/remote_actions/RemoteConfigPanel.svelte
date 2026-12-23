@@ -7,6 +7,7 @@
   import { refreshNow } from '../../../lib/messagesTransport.js';
   import { REMOTE_SETTINGS, findSetting, readCommand, setCommands, signingKeyCommands } from '../../../lib/remote_actions/remoteConfig.js';
   import { otaRequest } from '../../../lib/remote_actions/radioOta.js';
+  import { getMessage } from '../../../api/messages.js';
 
   let { target, channel = 0, disabled = false } = $props();
   let name = $state(REMOTE_SETTINGS[0].name);
@@ -15,6 +16,21 @@
   let keySlot = $state('1');
   const setting = $derived(findSetting(name));
   $effect(() => { target; value = ''; });
+
+  // Several commands (a long text, a key) must reach the station in order:
+  // the next one is queued only once the station has acknowledged the
+  // previous one, as Graywolf's send queue does not keep the order.
+  async function waitForAck(id) {
+    const deadline = Date.now() + 180000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      let status;
+      try { status = (await getMessage(id))?.status; } catch { continue; }
+      if (status === 'acked') return true;
+      if (['rejected', 'timeout', 'failed'].includes(status)) return false;
+    }
+    return false;
+  }
 
   async function queue(commands, dangerous) {
     if (sending || disabled) return;
@@ -30,6 +46,13 @@
           return;
         }
         toast(`${command} queued . counter ${data?.counter ?? '?'}`, 'success');
+        if (commands.length > 1 && command !== commands[commands.length - 1]) {
+          const id = data?.message?.id;
+          if (!id || !(await waitForAck(id))) {
+            toast(`${command} not acknowledged by ${target}: remaining parts not sent`, 'error');
+            return;
+          }
+        }
       }
     } finally {
       await remoteActionsStore.loadCommandCreds();

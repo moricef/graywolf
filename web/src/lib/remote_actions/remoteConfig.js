@@ -84,7 +84,11 @@ export const REMOTE_SETTINGS = [
   { name: 'wifi.autoAP.timeout', kind: 'int', min: 0, max: 3600 },
 ];
 
-export const MAX_COMMAND_LENGTH = 41;
+// The signed envelope !RC1:A:<counter>:<command>:<16-character tag> must
+// fit the 67 characters of an APRS message: 42 characters minus the
+// counter length are left for the command. 38 covers counters of up to
+// four base-36 digits.
+export const MAX_COMMAND_LENGTH = 38;
 
 export function findSetting(name) {
   const wanted = String(name ?? '').toLowerCase();
