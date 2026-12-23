@@ -5,21 +5,53 @@
   import { remoteCommandsApi } from '../../../lib/remote_actions/api.js';
   import { remoteActionsStore } from '../../../lib/remote_actions/store.svelte.js';
   import { refreshNow } from '../../../lib/messagesTransport.js';
-  import { REMOTE_SETTINGS, findSetting, readCommand, setCommands, signingKeyCommands } from '../../../lib/remote_actions/remoteConfig.js';
+  import { messages } from '../../../lib/messagesStore.svelte.js';
+  import { REMOTE_SETTINGS, REMOTE_SECTIONS, findSetting, readCommand, setCommands, signingKeyCommands, answerValue, valueText } from '../../../lib/remote_actions/remoteConfig.js';
   import { otaRequest } from '../../../lib/remote_actions/radioOta.js';
   import { getMessage } from '../../../api/messages.js';
 
   let { target, channel = 0, disabled = false } = $props();
+  let section = $state(REMOTE_SECTIONS[0]);
   let name = $state(REMOTE_SETTINGS[0].name);
   let value = $state('');
+  let checked = $state(false);
   let sending = $state(false);
   let keySlot = $state('1');
+  const inSection = $derived(REMOTE_SETTINGS.filter((s) => s.section === section));
   const setting = $derived(findSetting(name));
-  $effect(() => { target; value = ''; });
+  $effect(() => { target; name; value = ''; checked = false; });
+  $effect(() => { if (!inSection.some((s) => s.name === name)) name = inSection[0].name; });
 
-  // Several commands (a long text, a key) must reach the station in order:
-  // the next one is queued only once the station has acknowledged the
-  // previous one, as Graywolf's send queue does not keep the order.
+  // Last answer of the station about this setting (or a CFG / KEY status),
+  // taken from the messages already received in this conversation.
+  const answer = $derived.by(() => {
+    let best = null;
+    for (const m of messages.messageById.values()) {
+      if (m.direction !== 'in' || String(m.thread_key).toUpperCase() !== String(target).toUpperCase()) continue;
+      const text = String(m.text ?? '');
+      const lower = text.toLowerCase();
+      if (!lower.startsWith(setting.name.toLowerCase()) && !/^(cfg |key |new config)/i.test(text)) continue;
+      if (!best || m.id > best.id) best = m;
+    }
+    return best;
+  });
+  const answerText = $derived(answer ? String(answer.text).replace(/\s*\*[a-z]{2}\*\s*$/, '') : '');
+  const currentValue = $derived(answer ? answerValue(setting, answer.text) : null);
+  const currentLabel = $derived.by(() => {
+    if (currentValue === null) return '';
+    const option = setting.options?.find((o) => String(o.value) === currentValue);
+    if (option) return option.label;
+    if (setting.kind === 'bool') return currentValue === '1' ? 'On' : 'Off';
+    return currentValue;
+  });
+
+  // Fill the field with the value the station reported.
+  $effect(() => {
+    if (currentValue === null) return;
+    value = currentValue;
+    checked = currentValue === '1';
+  });
+
   async function waitForAck(id) {
     const deadline = Date.now() + 180000;
     while (Date.now() < deadline) {
@@ -32,12 +64,15 @@
     return false;
   }
 
+  // Several commands (a long text, a key) must reach the station in order:
+  // the next one is queued only once the station has acknowledged the
+  // previous one, as Graywolf's send queue does not keep the order.
   async function queue(commands, dangerous) {
     if (sending || disabled) return;
-    if (dangerous && !window.confirm(`${commands.join('\n')}\n\nThis changes the radio link of ${target}. After COMMIT and RESTART, send "Confirm radio change" on the new settings within 10 minutes, or the station restores its previous configuration.`)) return;
+    if (dangerous && !window.confirm(`${setting.label}: this changes the radio link of ${target}.\n\nThe new value is written by Save config and used after Restart. Then press "Confirm radio change" within 10 minutes, on the new radio settings, or the station goes back to its previous configuration.`)) return;
     sending = true;
     try {
-      for (const command of commands) {
+      for (const [index, command] of commands.entries()) {
         const body = { command };
         if (channel) body.channel = channel;
         const { data, error } = await remoteCommandsApi.send(target, body);
@@ -45,19 +80,31 @@
           toast(`${command} failed: ${error.error ?? error.message ?? error}`, 'error');
           return;
         }
-        toast(`${command} queued . counter ${data?.counter ?? '?'}`, 'success');
-        if (commands.length > 1 && command !== commands[commands.length - 1]) {
+        if (index < commands.length - 1) {
+          toast(`Part ${index + 1} of ${commands.length} queued`, 'success');
           const id = data?.message?.id;
           if (!id || !(await waitForAck(id))) {
-            toast(`${command} not acknowledged by ${target}: remaining parts not sent`, 'error');
+            toast(`Part ${index + 1} not acknowledged by ${target}: remaining parts not sent`, 'error');
             return;
           }
+        } else {
+          toast(`Sent to ${target} . counter ${data?.counter ?? '?'}`, 'success');
         }
       }
     } finally {
       await remoteActionsStore.loadCommandCreds();
       refreshNow();
       sending = false;
+    }
+  }
+
+  function write() {
+    const text = setting.kind === 'bool' && !setting.options ? valueText(setting, checked) : valueText(setting, value);
+    if (setting.kind !== 'text' && setting.kind !== 'bool' && text.trim() === '') { toast('Enter a value', 'error'); return; }
+    try {
+      queue(setCommands(setting, text), !!setting.link);
+    } catch (err) {
+      toast(err.message, 'error');
     }
   }
 
@@ -69,54 +116,70 @@
     let commands;
     try { commands = signingKeyCommands(Number(keySlot), Number(signing.key_id), signing.public_key); }
     catch (err) { toast(err.message, 'error'); return; }
-    if (!window.confirm(`Install operator signing key ${signing.key_id} (fingerprint ${signing.fingerprint}) in slot ${keySlot} of ${target}?\nThe slot must be empty: a key already present can only be changed locally.`)) return;
+    if (!window.confirm(`Install operator signing key ${signing.key_id} (fingerprint ${signing.fingerprint}) in slot ${keySlot} of ${target}?\nA key already in this slot is replaced.`)) return;
     queue(commands, false);
-  }
-
-  function write() {
-    try {
-      queue(setCommands(setting, value), !!setting.link);
-    } catch (err) {
-      toast(err.message, 'error');
-    }
   }
 </script>
 
 <section class="remote-config">
   <h4>Remote settings</h4>
-  <label for="rc-setting">Setting</label>
-  <select id="rc-setting" bind:value={name} disabled={sending || disabled}>
-    {#each REMOTE_SETTINGS as s (s.name)}
-      <option value={s.name}>{s.name}{s.link ? ' (radio link)' : ''}</option>
-    {/each}
-  </select>
-  <p class="note">
-    {#if setting.kind === 'bool'}0 = off, 1 = on{:else if setting.kind === 'text'}Text, up to {setting.maxLength} characters; long values are sent in several messages{:else}From {setting.min} to {setting.max}{/if}
+  <div class="pick">
+    <label>Section
+      <select bind:value={section} disabled={sending || disabled}>
+        {#each REMOTE_SECTIONS as s (s)}<option value={s}>{s}</option>{/each}
+      </select>
+    </label>
+    <label>Setting
+      <select bind:value={name} disabled={sending || disabled}>
+        {#each inSection as s (s.name)}<option value={s.name}>{s.label}{s.link ? ' (radio link)' : ''}</option>{/each}
+      </select>
+    </label>
+  </div>
+
+  <p class="current">
+    {#if currentValue !== null}Station value: <strong>{currentLabel}</strong>{:else if answerText}Last answer: {answerText}{:else}Press Read to get the station value.{/if}
   </p>
-  <Input bind:value placeholder="New value" autocomplete="off" disabled={sending || disabled} />
+
+  <label class="value">New value
+    {#if setting.options}
+      <select bind:value disabled={sending || disabled}>
+        <option value="" disabled>Choose…</option>
+        {#each setting.options as o (o.value)}<option value={String(o.value)}>{o.label}</option>{/each}
+      </select>
+    {:else if setting.kind === 'bool'}
+      <span class="check"><input type="checkbox" bind:checked disabled={sending || disabled} /> {checked ? 'On' : 'Off'}</span>
+    {:else}
+      <Input bind:value placeholder={setting.kind === 'text' ? `Up to ${setting.maxLength} characters` : `${setting.min} to ${setting.max}`} autocomplete="off" disabled={sending || disabled} />
+    {/if}
+  </label>
+
   <div class="buttons">
     <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={() => queue([readCommand(setting.name)], false)}>Read</Button>
-    <Button variant={setting.link ? 'danger' : 'secondary'} size="sm" disabled={sending || disabled} onclick={write}>Set</Button>
+    <Button variant={setting.link ? 'danger' : 'secondary'} size="sm" disabled={sending || disabled} onclick={write}>{sending ? 'Sending…' : 'Set'}</Button>
     <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={() => queue(['CFG=CONFIRM'], false)}>Confirm radio change</Button>
   </div>
+  <p class="note">Set changes the value in the station memory at once (radio link settings: after Restart). Save config keeps it after a restart.</p>
+
   <div class="key-row">
-    <label for="rc-key-slot">Operator signing key slot</label>
-    <select id="rc-key-slot" bind:value={keySlot} disabled={sending || disabled}>
+    <span>Operator signing key, slot</span>
+    <select bind:value={keySlot} disabled={sending || disabled}>
       <option value="1">1</option>
       <option value="2">2</option>
     </select>
     <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={installKey}>Install signing key</Button>
     <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={() => queue(['KEY=?'], false)}>Read keys</Button>
   </div>
-  <p class="note">Set changes the value in memory. Save config writes it; Restart applies settings read at boot. The answers arrive in this conversation.</p>
 </section>
 
 <style>
   .remote-config { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--color-border); }
   h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
-  label { font-size: 12px; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+  .pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px; }
   select { font: inherit; padding: 4px 6px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); color: inherit; }
-  .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .check { display: flex; align-items: center; gap: 6px; }
+  .current { margin: 0; font-size: 12px; }
   .buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
   .note { margin: 0; font-size: 11px; color: var(--color-text-muted); }
 </style>

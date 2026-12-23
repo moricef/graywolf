@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REMOTE_SETTINGS, findSetting, readCommand, setCommands, fingerprint, signingKeyCommands, MAX_COMMAND_LENGTH } from './remoteConfig.js';
+import { REMOTE_SETTINGS, REMOTE_SECTIONS, answerValue, valueText, findSetting, readCommand, setCommands, fingerprint, signingKeyCommands, MAX_COMMAND_LENGTH } from './remoteConfig.js';
 
 test('every setting fits a command', () => {
   for (const s of REMOTE_SETTINGS) {
@@ -48,4 +48,19 @@ test('signing key is sent in two commands', () => {
   assert.ok(a.length <= MAX_COMMAND_LENGTH && b.length <= MAX_COMMAND_LENGTH);
   assert.throws(() => signingKeyCommands(3, 1, key));
   assert.throws(() => signingKeyCommands(1, 1, key.slice(1)));
+});
+
+test('every setting has a section and a label', () => {
+  for (const s of REMOTE_SETTINGS) assert.ok(s.section && s.label, s.name);
+  assert.ok(REMOTE_SECTIONS.includes('LoRa'));
+});
+
+test('answers and values', () => {
+  const s = findSetting('lora.txFormat');
+  assert.equal(answerValue(s, 'lora.txFormat=2 *ab*'), '2');
+  assert.equal(answerValue(findSetting('lora.power'), 'lora.power=19 LINK AFTER COMMIT+RESTART *hc*'), '19');
+  assert.equal(answerValue(s, 'KEY OPTIONAL *ay*'), null);
+  assert.equal(valueText(findSetting('beacon.sendViaRF'), true), '1');
+  assert.equal(valueText(findSetting('tnc.kissProtocol'), '0'), '0');
+  assert.equal(valueText(findSetting('tnc.kissProtocol'), '1'), '1');
 });
