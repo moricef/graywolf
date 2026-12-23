@@ -123,13 +123,32 @@ func NormalizeRemoteCommandSecret(value string) (string, error) {
 
 func NormalizeRemoteCommand(command string) (string, error) {
 	clean := strings.ToUpper(strings.TrimSpace(command))
+	// CFG=<name>,<value>: the setting name is uppercased like every
+	// command, but a text value keeps its case and may contain spaces.
+	valueStart := len(clean)
+	if strings.HasPrefix(clean, "KEY=") {
+		// KEY=<slot>,<id>,<A|B>,<part of a Base64URL public key>
+		if original := strings.TrimSpace(command); len(original) == len(clean) {
+			valueStart = len("KEY=")
+			clean = clean[:valueStart] + original[valueStart:]
+		}
+	} else if strings.HasPrefix(clean, "CFG=") {
+		original := strings.TrimSpace(command)
+		if comma := strings.IndexByte(clean, ','); comma >= 0 && len(original) == len(clean) {
+			valueStart = comma + 1
+			clean = clean[:valueStart] + original[valueStart:]
+		}
+	}
 	if len(clean) == 0 || len(clean) > MaxRemoteCommandLength {
 		return "", fmt.Errorf("command must contain 1 to %d ASCII characters", MaxRemoteCommandLength)
 	}
 	if clean[0] < 'A' || clean[0] > 'Z' {
 		return "", errors.New("command must start with a letter")
 	}
-	for _, ch := range clean {
+	for i, ch := range clean {
+		if ch == ' ' && i >= valueStart {
+			continue
+		}
 		// ':' delimits !RC1 fields; APRS reserves '{', '|', and '~'.
 		if ch < '!' || ch > '~' || strings.ContainsRune(":{}|~", ch) {
 			return "", errors.New("command must use printable ASCII without spaces, colon, braces, pipe or tilde")

@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { REMOTE_SETTINGS, findSetting, readCommand, setCommands, fingerprint, signingKeyCommands, MAX_COMMAND_LENGTH } from './remoteConfig.js';
+
+test('every setting fits a command', () => {
+  for (const s of REMOTE_SETTINGS) {
+    assert.ok(`CFG=${s.name.toUpperCase()}+,x`.length <= MAX_COMMAND_LENGTH, s.name);
+  }
+});
+
+test('read and numeric set commands', () => {
+  assert.equal(readCommand('lora.txFormat'), 'CFG=LORA.TXFORMAT,?');
+  assert.deepEqual(setCommands(findSetting('lora.txformat'), ' 2 '), ['CFG=LORA.TXFORMAT,2']);
+});
+
+test('long text is split without trailing spaces and keeps its case', () => {
+  const s = findSetting('beacon.comment');
+  const value = 'Le Carla Bayle 09 iGate LoRa APRS F5ZTO-13 relais';
+  const commands = setCommands(s, value);
+  assert.ok(commands.length > 1);
+  assert.ok(commands[0].startsWith('CFG=BEACON.COMMENT,Le Carla'));
+  let rebuilt = '';
+  for (const [i, c] of commands.entries()) {
+    assert.ok(c.length <= MAX_COMMAND_LENGTH);
+    assert.ok(!c.endsWith(' '));
+    rebuilt += c.slice((i ? 'CFG=BEACON.COMMENT+,' : 'CFG=BEACON.COMMENT,').length);
+  }
+  assert.equal(rebuilt, value);
+});
+
+test('text checks', () => {
+  const s = findSetting('beacon.symbol');
+  assert.throws(() => setCommands(s, 'ab'));
+  assert.throws(() => setCommands(findSetting('beacon.comment'), 'a:b'));
+  assert.deepEqual(setCommands(findSetting('beacon.comment'), ''), ['CFG=BEACON.COMMENT,']);
+});
+
+test('fingerprint matches FNV-1a', () => {
+  assert.equal(fingerprint(''), '811C9DC5');
+  assert.equal(fingerprint('a'), 'E40C292C');
+});
+
+test('signing key is sent in two commands', () => {
+  const key = 'abcdefghijklmnopqrstuvWXYZ0123456789-_ABCDE';
+  const [a, b] = signingKeyCommands(2, 255, key);
+  assert.equal(a, 'KEY=2,255,A,abcdefghijklmnopqrstuv');
+  assert.equal(b, 'KEY=2,255,B,WXYZ0123456789-_ABCDE');
+  assert.ok(a.length <= MAX_COMMAND_LENGTH && b.length <= MAX_COMMAND_LENGTH);
+  assert.throws(() => signingKeyCommands(3, 1, key));
+  assert.throws(() => signingKeyCommands(1, 1, key.slice(1)));
+});

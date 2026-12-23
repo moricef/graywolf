@@ -372,3 +372,23 @@ func TestKeyCounterAcrossSecretReplacement(t *testing.T) {
 		t.Fatalf("first key again signs %d, want 4", got)
 	}
 }
+
+func TestNormalizeRemoteCommandConfigValueKeepsCase(t *testing.T) {
+	cases := map[string]string{
+		"cfg=beacon.comment,Le Carla Bayle": "CFG=BEACON.COMMENT,Le Carla Bayle",
+		"cfg=lora.txformat,?":               "CFG=LORA.TXFORMAT,?",
+		"CFG=CONFIRM":                       "CFG=CONFIRM",
+		"key=1,7,A,abcDEF_-xyz0123456789Qw": "KEY=1,7,A,abcDEF_-xyz0123456789Qw",
+	}
+	for in, want := range cases {
+		got, err := NormalizeRemoteCommand(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeRemoteCommand(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"CFG=BEACON COMMENT,x", "TX=ON X", "CFG=BEACON.COMMENT,a:b", "CFG=BEACON.COMMENT,a{b"} {
+		if _, err := NormalizeRemoteCommand(bad); err == nil {
+			t.Errorf("NormalizeRemoteCommand(%q) accepted", bad)
+		}
+	}
+}
