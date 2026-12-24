@@ -19,9 +19,9 @@ import (
 // Operator-signed package manifest, format v1, as checked by the firmware
 // (tools/lora_ota/include/signed_manifest.h). 168 bytes, big-endian:
 //
-//	0 format 1 · 1 key id · 2 package type (0 complete) · 3 flags 0
+//	0 format 1 · 1 key id · 2 package type (0 complete, 1 delta check only) · 3 flags 0
 //	4 board id · 8 final image size · 12 final image SHA-256
-//	44 base image SHA-256 (zero) · 76 issue time (UTC s) · 80 version (24, NUL padded)
+//	44 base image SHA-256 (zero for complete images) · 76 issue time (UTC s) · 80 version (24, NUL padded)
 //	104 Ed25519 signature of manifestDomain || bytes 0..103
 const (
 	opManifest            byte   = 43
@@ -36,14 +36,16 @@ const (
 	signedManifestsFolder        = "manifests"
 )
 
-// Manifest is the signed content. Only complete images exist in v1.
+// Manifest is the signed content. Delta manifests are for local preflight only.
 type Manifest struct {
-	KeyID   byte
-	Board   uint32
-	Size    uint32
-	SHA256  [32]byte
-	Issued  uint32
-	Version string
+	KeyID      byte
+	Board      uint32
+	Size       uint32
+	SHA256     [32]byte
+	Delta      bool
+	BaseSHA256 [32]byte
+	Issued     uint32
+	Version    string
 }
 
 func knownBoardID(id uint32) bool {
@@ -76,6 +78,15 @@ func (m Manifest) unsigned() ([]byte, error) {
 	}
 	b := make([]byte, manifestSigned)
 	b[0], b[1] = 1, m.KeyID
+	if m.Delta {
+		if m.BaseSHA256 == ([32]byte{}) {
+			return nil, errors.New("delta manifest requires a base SHA-256")
+		}
+		b[2] = 1
+		copy(b[44:76], m.BaseSHA256[:])
+	} else if m.BaseSHA256 != ([32]byte{}) {
+		return nil, errors.New("complete image cannot have a base SHA-256")
+	}
 	binary.BigEndian.PutUint32(b[4:], m.Board)
 	binary.BigEndian.PutUint32(b[8:], m.Size)
 	copy(b[12:44], m.SHA256[:])
@@ -106,10 +117,7 @@ func ParseManifest(b []byte) (Manifest, error) {
 	if b[0] != 1 {
 		return m, fmt.Errorf("unsupported manifest format %d", b[0])
 	}
-	if b[2] == 1 {
-		return m, errors.New("delta packages are not accepted yet")
-	}
-	if b[2] != 0 || b[3] != 0 || !bytes.Equal(b[44:76], make([]byte, 32)) {
+	if b[2] > 1 || b[3] != 0 {
 		return m, errors.New("invalid manifest fields")
 	}
 	v := b[80:104]
@@ -122,6 +130,11 @@ func ParseManifest(b []byte) (Manifest, error) {
 	}
 	m = Manifest{KeyID: b[1], Board: binary.BigEndian.Uint32(b[4:]), Size: binary.BigEndian.Uint32(b[8:]), Issued: binary.BigEndian.Uint32(b[76:]), Version: string(v[:n])}
 	copy(m.SHA256[:], b[12:44])
+	m.Delta = b[2] == 1
+	copy(m.BaseSHA256[:], b[44:76])
+	if m.Delta == (m.BaseSHA256 == [32]byte{}) {
+		return Manifest{}, errors.New("invalid delta base SHA-256 for package type")
+	}
 	if !knownBoardID(m.Board) || m.Size == 0 {
 		return m, errors.New("invalid manifest board or size")
 	}
@@ -144,6 +157,40 @@ func VerifyManifest(b []byte, keyID byte, pub ed25519.PublicKey) (Manifest, erro
 		return m, errors.New("invalid manifest signature")
 	}
 	return m, nil
+}
+
+// checkDeltaManifest binds the signed base to the exact candidate before opening USB.
+func (s *Service) checkDeltaManifest(raw []byte, image []byte, board uint32, version string) (*Manifest, error) {
+	k, ok, err := s.signingKey()
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("delta check requires the operator signing key")
+	}
+	pub, err := base64.RawURLEncoding.DecodeString(k.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	m, err := VerifyManifest(raw, k.KeyID, pub)
+	if err != nil {
+		return nil, err
+	}
+	if !m.Delta {
+		return nil, errors.New("expected a signed delta manifest")
+	}
+	marked, err := ImageBoard(image)
+	if err != nil {
+		return nil, err
+	}
+	if marked != board || !m.matchesCandidate(image, board, version) {
+		return nil, errors.New("delta manifest does not describe the selected board, final image and version")
+	}
+	return &m, nil
+}
+
+func (m Manifest) matchesCandidate(image []byte, board uint32, version string) bool {
+	return m.Board == board && m.Version == version && m.Size == uint32(len(image)) && m.SHA256 == sha256.Sum256(image)
 }
 
 // ImageBoard reads the board marker the OTA builds embed. Heltec V3 and QRP
@@ -344,7 +391,7 @@ func (s *Service) signedManifest(image []byte, board uint32, version string, now
 	}
 	path := filepath.Join(s.root, signedManifestsFolder, fmt.Sprintf("%08x-%x.bin", board, m.SHA256))
 	if old, err := os.ReadFile(path); err == nil {
-		if prev, err := VerifyManifest(old, k.KeyID, pub); err == nil && prev.Version == version && prev.Board == board && prev.Size == m.Size && prev.SHA256 == m.SHA256 {
+		if prev, err := VerifyManifest(old, k.KeyID, pub); err == nil && !prev.Delta && prev.Version == version && prev.Board == board && prev.Size == m.Size && prev.SHA256 == m.SHA256 {
 			return old, nil
 		}
 	}

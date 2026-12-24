@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -422,6 +423,7 @@ func (s *Server) startRadioOTA(w http.ResponseWriter, r *http.Request) {
 // @Produce json
 // @Param target path string true "Station RF identity"
 // @Param expected_version query string true "Expected candidate firmware version"
+// @Param delta_manifest query string false "Signed 168-byte delta manifest, unpadded base64url. Verify the running base only."
 // @Param firmware body string true "Image to validate locally; no firmware blocks transmitted"
 // @Success 202 {object} radioota.Job
 // @Security CookieAuth
@@ -436,6 +438,18 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 		return
 	}
 	opts := radioota.Options{PrepareRoute: true, PreflightOnly: preflight, ExpectedVersion: strings.TrimSpace(r.URL.Query().Get("expected_version")), ServeFrom: strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("serve_from"))), ImageBoard: strings.TrimSpace(r.URL.Query().Get("image_board"))}
+	if values, present := r.URL.Query()["delta_manifest"]; present {
+		if !preflight || len(values) != 1 || len(values[0]) != 224 {
+			badRequest(w, "delta_manifest requires one signed manifest for preparation only")
+			return
+		}
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(values[0])
+		if err != nil || len(raw) != 168 {
+			badRequest(w, "invalid delta_manifest encoding")
+			return
+		}
+		opts.DeltaManifest = (*[168]byte)(raw)
+	}
 	if v := r.URL.Query().Get("depot_slot"); v != "" {
 		slot, err := strconv.Atoi(v)
 		if err != nil || slot < 1 || slot > 2 {

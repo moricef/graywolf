@@ -7662,6 +7662,12 @@
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "Signed 168-byte delta manifest, unpadded base64url. Verify the running base only.",
+                        "name": "delta_manifest",
+                        "in": "query"
+                    },
+                    {
                         "description": "Image to validate locally; no firmware blocks transmitted",
                         "name": "firmware",
                         "in": "body",
@@ -13229,6 +13235,9 @@
                 },
                 "controller_service_restored": {
                     "type": "boolean"
+                },
+                "delta_base_sha256": {
+                    "type": "string"
                 },
                 "depot": {
                     "$ref": "#/definitions/radioota.DepotInventory"

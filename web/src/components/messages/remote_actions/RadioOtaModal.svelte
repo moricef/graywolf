@@ -15,12 +15,14 @@
   let cfg = $state(null), job = $state(null), firmware = $state(null);
   let err = $state(''), busy = $state(false), ready = $state(false), engineError = $state('');
   let pendingAction = $state('');
+  let deltaFile = $state(null);
   let showRouteKey = $state(false), routeKeyNotice = $state('');
   let controller = $state(''), signedTarget = $state(''), imageDetails = $state(null);
   let options = $state({expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false});
   // Operator signing key (public part); the seed stays in Graywolf and its export.
   let signing = $state(null), signingId = $state('1'), signingNotice = $state(''), keyImport = $state(null);
   const signs = $derived(!!signing?.present && !options.unsigned);
+  const deltaConflict = $derived(!!deltaFile && (!signs || !!Number(options.depot_slot) || !!options.serve_from?.trim()));
   const versionTooLong = $derived(signs && options.expected_version.trim().length > manifestVersionMax);
   let frequencies = $state({normal:'',transfer:'',target_normal:''});
   let generation = 0;
@@ -70,7 +72,7 @@
     refreshing = false; refreshSequence = 0; appliedRefresh = 0;
     untrack(() => {
       showRouteKey = false; routeKeyNotice = '';
-      loaded = false; cfg = null; job = null; firmware = null; imageDetails = null; err = '';
+      loaded = false; cfg = null; job = null; firmware = null; deltaFile = null; imageDetails = null; err = '';
       busy = false; pendingAction = ''; ready = false; engineError = '';
       options = {expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false};
       signingNotice = '';
@@ -167,13 +169,16 @@
     } catch (e) { if (firmware === file) err = e.message; }
   }
   async function checkPreparation() {
-    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
+    if (busy || deltaConflict || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready) return;
     if (!window.confirm(`Check the route to ${target} using controller USB ${cfg.bridge}? Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz. Target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz. Graywolf will configure the selected route roles with signed commands if necessary. These roles are retained for later updates. The image is uploaded to Graywolf for local checks only; no firmware blocks or activation will be sent. ${separateService ? 'Coordination firmware v1 is required. The relay temporarily joins the target; authenticated closure then restores its own service.' : 'After the HMAC check, allow at least 65 seconds for session release and another normal-state check.'} The relay is unavailable for APRS traffic during preparation as well as during the update. Existing image checkpoints are preserved.`)) return;
     busy = true; err = '';
     pendingAction = 'Sending preparation request to Graywolf…';
     const destination = target, requestGeneration = generation;
     try {
-      const result = await otaRequest(otaPreflightPath(base, options), {method:'POST',body:firmware,binary:true,signal:sessionController?.signal});
+      if (deltaFile && deltaFile.size !== 168) throw new Error('Select a 168-byte signed delta manifest.');
+      const delta = deltaFile ? await deltaFile.arrayBuffer() : null;
+      if (!isCurrent(destination, requestGeneration)) return;
+      const result = await otaRequest(otaPreflightPath(base, options, delta), {method:'POST',body:firmware,binary:true,signal:sessionController?.signal});
       if (isCurrent(destination, requestGeneration)) { job = result; appliedRefresh = ++refreshSequence; }
     }
     catch(e){if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err=e.message;}
@@ -220,7 +225,7 @@
     catch { signingNotice = 'Copy failed: select the public key and copy it.'; }
   }
   async function start() {
-    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready || versionTooLong) return;
+    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready || versionTooLong || deltaFile) return;
     const mode = options.exercise_confirm_timeout ? 'VALIDATION: withhold confirmation for 190 seconds, observe automatic rollback, reactivate and confirm.' : 'Activate and immediately confirm the new firmware.';
     const replacement = options.replace_existing ? 'Discard the inactive candidate and its resume point first.' : 'Keep the existing resume point.';
     if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; uncompressed image.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${options.depot_slot ? `Kept in depot slot ${options.depot_slot}, not installed.` : 'Installed and activated.'}\n${options.serve_from.trim() ? `Image sent by ${options.serve_from.trim().toUpperCase()}, which must already run it.` : 'Image sent by this controller.'}\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}\n${signs ? `Signed manifest with key ${signing.key_id} (fingerprint ${signing.fingerprint}).` : 'No signed manifest: refused by a station that requires signatures.'}`)) return;
@@ -402,6 +407,18 @@
               <label><input type="checkbox" bind:checked={options.unsigned} /> Send unsigned (image built before signed manifests)</label>
               <details class="help"><summary>?</summary><p>Graywolf signs every image with key {signing.key_id} unless this is ticked. A station that requires signatures refuses an unsigned image; older firmware ignores the signature.</p></details>
             {/if}
+            <details class="help" open={!!deltaFile}>
+              <summary>Check a signed delta base (optional)</summary>
+              <p>Select the final application above and its signed 168-byte delta manifest here. Check preparation compares the signed base with the running image. Patch transfer is unavailable.</p>
+              {#if deltaFile}
+                <p>{deltaFile.name}</p>
+                <Button variant="secondary" size="sm" disabled={busy || running} onclick={() => deltaFile=null}>Remove delta manifest</Button>
+              {:else}
+                <label for="ota-delta">Signed delta manifest</label>
+                <input id="ota-delta" type="file" disabled={busy || running} onchange={(e) => deltaFile=e.currentTarget.files?.[0] ?? null} />
+              {/if}
+              {#if deltaConflict}<p role="alert">Use the operator signing key, select the target application and leave Served by empty.</p>{/if}
+            </details>
             <label for="ota-serve-from">Served by (optional, as named on the air)</label>
             <Input id="ota-serve-from" bind:value={options.serve_from} maxlength={9} placeholder="FLGSTF" />
             <details class="help"><summary>?</summary><p>A station that runs this exact image, or keeps it in its image depot, and hears the target directly sends it instead of Graywolf. Graywolf still authorises, follows and activates. The station needs a control key in Graywolf. Not through a relay route.</p></details>
@@ -448,8 +465,8 @@
           {/if}
           {#if busy && pendingAction}<p role="status">{pendingAction}</p>{/if}
           <div class="buttons">
-            <Button variant="secondary" onclick={checkPreparation} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
-            <Button onclick={start} disabled={editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>Update firmware</Button>
+            <Button variant="secondary" onclick={checkPreparation} disabled={deltaConflict || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
+            <Button onclick={start} disabled={!!deltaFile || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>Update firmware</Button>
             {#if running}<Button variant="secondary" onclick={pause} disabled={!job.can_pause || busy}>Pause</Button>{/if}
             {#if running && job.serve_from}<Button variant="secondary" onclick={restartServer} disabled={busy}>Restart serving station</Button>{/if}
           </div>

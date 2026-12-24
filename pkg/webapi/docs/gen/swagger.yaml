@@ -2932,6 +2932,8 @@ definitions:
         type: array
       controller_service_restored:
         type: boolean
+      delta_base_sha256:
+        type: string
       depot:
         $ref: '#/definitions/radioota.DepotInventory'
       engine:
@@ -8736,6 +8738,10 @@ paths:
           in: query
           name: expected_version
           required: true
+          type: string
+        - description: Signed 168-byte delta manifest, unpadded base64url. Verify the running base only.
+          in: query
+          name: delta_manifest
           type: string
         - description: Image to validate locally; no firmware blocks transmitted
           in: body

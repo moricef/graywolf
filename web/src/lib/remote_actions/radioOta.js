@@ -43,6 +43,7 @@ export function otaProgress(job) {
 }
 export function otaPhase(job) {
   if (!job) return 'Ready';
+  if (job.state === 'ready' && job.delta_base_sha256) return 'Running image matches the signed delta base. No firmware transferred.';
   if (job.state === 'ready') return 'Route checked; no firmware transferred';
   if (job.state === 'stale') return job.error || 'Settings changed; check preparation again';
   if (job.state === 'succeeded' && job.phase === 'stored') return `Image checked and kept in depot slot ${job.options?.depot_slot}; not installed`;
@@ -102,8 +103,14 @@ export function otaSpreadingFactors(board,profile,separateTarget=false) {
   return ttgoTarget ? [7,8,9,10,11,12] : [5,6,7,8,9,10,11,12];
 }
 
-export function otaPreflightPath(base,options){
- return `${base}/preflight?${new URLSearchParams({expected_version:options.expected_version.trim()})}`;
+export function otaPreflightPath(base,options,delta=null){
+ const params=new URLSearchParams({expected_version:options.expected_version.trim()});
+ if(delta!==null){
+   if(delta.byteLength!==168) throw new Error('Select a 168-byte signed delta manifest.');
+   const text=btoa(String.fromCharCode(...new Uint8Array(delta)));
+   params.set('delta_manifest',text.replaceAll('+','-').replaceAll('/','_'));
+ }
+ return `${base}/preflight?${params}`;
 }
 
 // Further relays after the first one, nearest first: "CALL[:RFNAME], ...".
@@ -145,6 +152,7 @@ export async function otaSigningKeyExport() {
 export const manifestVersionMax = 24;
 
 export function manifestText(job) {
+  if (job?.delta_base_sha256) return `Delta manifest verified by Graywolf (key ${job.signed_key_id}). Required running SHA-256: ${job.delta_base_sha256}`;
   if (!job) return '';
   if (job.manifest_accepted) return `Signed manifest (key ${job.signed_key_id}) verified by the station`;
   if (job.manifest_unsupported) return 'Station firmware predates signed manifests: image sent unsigned';

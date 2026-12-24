@@ -544,7 +544,28 @@ func (e *nativeEngine) offline(event string) error {
 	e.emit(event, map[string]any{"wifi_mode": r.WiFiMode, "connected": r.Connected, "active_interface": r.ActiveInterface})
 	return nil
 }
+func (m Manifest) checkRunningBase(p *BootProof) error {
+	if !m.Delta || m.BaseSHA256 == ([32]byte{}) {
+		return errors.New("delta base missing from signed manifest")
+	}
+	if p == nil || p.Pending == nil || *p.Pending || p.Running == 0 || p.Running != p.Boot {
+		return errors.New("delta base requires a confirmed, stable running partition")
+	}
+	digest, err := hex.DecodeString(p.ImageSHA)
+	if err != nil || len(digest) != 32 || [32]byte(digest) == ([32]byte{}) {
+		return errors.New("delta base unavailable: HELLO returned no valid running SHA-256")
+	}
+	if [32]byte(digest) != m.BaseSHA256 {
+		return errors.New("delta base mismatch: the running image differs from the signed base. Use the complete image")
+	}
+	return nil
+}
+
 func (e *nativeEngine) update(image []byte, opts Options) error {
+	delta := e.preparation.delta
+	if delta != nil && (!e.preflightOnly || !e.prepareRouting || e.depotSlot >= 0 || e.serveFrom != "" || opts.ReplaceExisting || e.signedManifest != nil || !delta.matchesCandidate(image, e.boardID, opts.ExpectedVersion)) {
+		return errors.New("delta manifests are for preparation checks only and must match the candidate")
+	}
 	if err := e.configureProfiles(); err != nil {
 		e.emit("route_preparation_failed", map[string]any{"message": "Controller radio profile could not be configured. No firmware blocks were sent. " + err.Error()})
 		return err
@@ -589,6 +610,12 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		e.emit("route_authenticated", map[string]any{"reply": before, "written": beforeReply.Written})
 	}
 	if e.preflightOnly {
+		if delta != nil {
+			if err := delta.checkRunningBase(before); err != nil {
+				return errors.Join(err, e.releasePreflight())
+			}
+			e.emit("delta_base_verified", map[string]any{"image_sha": before.ImageSHA})
+		}
 		// Firmware without an image depot does not answer, or refuses the
 		// operation; neither affects the preparation check.
 		if r, err := e.request(opDepotStatus, 0, nil, 0, 2); err == nil && r.Depot != nil {
@@ -933,6 +960,9 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 		m, err := ParseManifest(signed)
 		if err != nil {
 			return fmt.Errorf("signed manifest: %w", err)
+		}
+		if m.Delta {
+			return errors.New("delta transfer is unsupported: check the signed base during preparation only")
 		}
 		if m.Board != uint32(board) || m.Size != uint32(len(image)) || m.SHA256 != sha256.Sum256(image) {
 			return errors.New("the signed manifest does not describe the selected image and board")

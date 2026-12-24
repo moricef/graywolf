@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { otaRequest, otaProgress, otaPhase, otaStartPath, otaImageDetails, generateRouteSecret, formatRelayChain, parseRelayChain, otaSpreadingFactors, manifestText, manifestVersionMax } from './radioOta.js';
 
+test('delta checks carry the signed bytes only in preparation', async () => {
+  const {otaPreflightPath}=await import('./radioOta.js');
+  const raw=Uint8Array.from({length:168},(_,i)=>(i*31)&255);
+  const opts={expected_version:'new'};
+  const query=new URLSearchParams(otaPreflightPath('/ota',opts,raw.buffer).split('?')[1]);
+  assert.equal(query.get('delta_manifest'), Buffer.from(raw).toString('base64url'));
+  assert.throws(()=>otaPreflightPath('/ota',opts,new ArrayBuffer(167)), /168/);
+  const job={state:'ready',delta_base_sha256:'abc',signed_key_id:7};
+  assert.match(otaPhase(job),/matches the signed delta base/);
+  assert.match(manifestText(job),/verified by Graywolf.*abc/);
+  assert.doesNotMatch(otaPhase({...job,state:'failed'}),/matches/);
+});
+
 test('OTA requests time out instead of leaving a browser action busy forever', async () => {
  const original=globalThis.fetch;
  let aborted=false;

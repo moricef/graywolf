@@ -4121,6 +4121,7 @@ export interface components {
             can_pause?: boolean;
             chain?: components["schemas"]["radioota.Hop"][];
             controller_service_restored?: boolean;
+            delta_base_sha256?: string;
             depot?: components["schemas"]["radioota.DepotInventory"];
             engine?: string;
             error?: string;
@@ -11369,6 +11370,8 @@ export interface operations {
             query: {
                 /** @description Expected candidate firmware version */
                 expected_version: string;
+                /** @description Signed 168-byte delta manifest, unpadded base64url. Verify the running base only. */
+                delta_manifest?: string;
             };
             header?: never;
             path: {

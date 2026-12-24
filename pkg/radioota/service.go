@@ -179,13 +179,14 @@ func ValidateImage(b []byte, model string) error {
 
 // Options apply only to this attempt. Destructive replacement is never inferred.
 type Options struct {
-	SharedRelayRF          string `json:"-"`
-	PrepareRoute           bool   `json:"prepare_route"`
-	PreflightOnly          bool   `json:"preflight_only"`
-	ExpectedVersion        string `json:"expected_version"`
-	ReplaceExisting        bool   `json:"replace_existing"`
-	RequireOffline         bool   `json:"require_offline"`
-	ExerciseConfirmTimeout bool   `json:"exercise_confirm_timeout"`
+	DeltaManifest          *[manifestBytes]byte `json:"-"`
+	SharedRelayRF          string               `json:"-"`
+	PrepareRoute           bool                 `json:"prepare_route"`
+	PreflightOnly          bool                 `json:"preflight_only"`
+	ExpectedVersion        string               `json:"expected_version"`
+	ReplaceExisting        bool                 `json:"replace_existing"`
+	RequireOffline         bool                 `json:"require_offline"`
+	ExerciseConfirmTimeout bool                 `json:"exercise_confirm_timeout"`
 	// ServeFrom names, as heard on the air, a station that runs this exact
 	// image and sends it to the target itself; Graywolf only authorises.
 	ServeFrom string `json:"serve_from,omitempty"`
@@ -201,6 +202,9 @@ type Options struct {
 }
 
 func (o Options) Validate() error {
+	if o.DeltaManifest != nil && (!o.PreflightOnly || !o.PrepareRoute || o.ReplaceExisting || o.Unsigned || o.DepotSlot != 0 || o.ServeFrom != "" || o.ImageBoard != "" || o.ExerciseConfirmTimeout) {
+		return errors.New("a signed 168-byte delta manifest is only allowed for a preparation check against the target")
+	}
 	if o.ExpectedVersion == "" || len(o.ExpectedVersion) > 40 {
 		return errors.New("enter the expected firmware version (1–40 ASCII characters)")
 	}
@@ -224,6 +228,7 @@ type BootProof struct {
 type Runner func(args []string, output io.Writer) error
 
 type Job struct {
+	DeltaBaseSHA256 string `json:"delta_base_sha256,omitempty"`
 	// SignedKeyID names the operator key of the manifest sent (0: unsigned).
 	// ManifestAccepted: the station verified it. ManifestUnsupported: its
 	// firmware predates signed manifests and received the image unsigned.
@@ -539,11 +544,18 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 		}
 		cfg.Via, cfg.RelayRecipient = opts.SharedRelayRF, opts.SharedRelayRF
 	}
+	var delta *Manifest
+	if opts.DeltaManifest != nil {
+		delta, e = s.checkDeltaManifest(opts.DeltaManifest[:], image, board.ID, opts.ExpectedVersion)
+		if e != nil {
+			return nil, e
+		}
+	}
 	runner := s.runner
 	if runner == nil {
 		signer := s.signer
 		runner = func(args []string, out io.Writer) error {
-			return runNative(args, out, openOTAPort, wallClock{}, preparationConfig{Signer: signer, SharedRelayRF: opts.SharedRelayRF})
+			return runNative(args, out, openOTAPort, wallClock{}, preparationConfig{Signer: signer, SharedRelayRF: opts.SharedRelayRF, delta: delta})
 		}
 	}
 	idBytes := make([]byte, 16)
@@ -553,6 +565,10 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	id := hex.EncodeToString(idBytes)
 	dir := filepath.Join(s.root, "transfers", id)
 	files := map[string][]byte{"firmware.bin": image, "target.key": []byte(secret)}
+	if delta != nil {
+		files["delta-manifest.bin"] = opts.DeltaManifest[:]
+		opts.DeltaManifest = nil
+	}
 	profiles, _ := json.Marshal(struct {
 		Normal       Profile  `json:"normal"`
 		Transfer     Profile  `json:"transfer"`
@@ -660,7 +676,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 		}
 	}
 	var manifestKey byte
-	if !opts.Unsigned {
+	if delta != nil {
+		manifestKey = delta.KeyID
+	} else if !opts.Unsigned {
 		signed, err := s.signImage(image, board.ID, opts.ExpectedVersion)
 		if err != nil {
 			os.RemoveAll(dir)
@@ -677,6 +695,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	}
 	sum := sha256.Sum256(image)
 	j := &Job{SignedKeyID: manifestKey, ServeFrom: opts.ServeFrom, Relay: cfg.Via, RelayRecipient: cfg.RelayRecipient, Chain: cfg.Chain, Engine: "native-go", BoardID: board.ID, TargetBoard: cfg.TargetBoard, Source: source, SignedTarget: signedTarget, ExpectedVersion: opts.ExpectedVersion, BlockSize: 128, Options: opts, ID: id, Target: target, State: "running", Phase: "connecting", Total: len(image), SHA256: hex.EncodeToString(sum[:]), CanPause: true, Started: time.Now().UTC(), dir: dir}
+	if delta != nil {
+		j.DeltaBaseSHA256 = hex.EncodeToString(delta.BaseSHA256[:])
+	}
 	s.jobs[target] = j
 	s.active = id
 	if e = s.persist(j); e != nil {
@@ -793,7 +814,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 
 		case "engine_failed":
 			// Serving errors name the station and the cause; show them as is.
-			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "serving station") ||
+			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "delta base") || strings.HasPrefix(first, "serving station") ||
 				strings.HasPrefix(first, "target refused the serv") || strings.HasPrefix(first, "neither the target") {
 				j.Error = first + "."
 			} else if text := manifestRefusal(first); text != "" {
@@ -865,6 +886,10 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 	defer s.mu.Unlock()
 	j.CanPause = false
 	j.ServeWatching = false
+	if err == nil && j.DeltaBaseSHA256 != "" && (j.RouteProof == nil || j.RouteProof.ImageSHA != j.DeltaBaseSHA256 || !j.Options.PreflightOnly) {
+		j.Error = "Delta base did not match the authenticated running image."
+		err = errors.New(j.Error)
+	}
 	if err == nil && j.Options.PreflightOnly && j.RouteAuthenticated && j.SessionReleased && j.PreflightVerified {
 		j.State = "ready"
 		j.Phase = "ready"

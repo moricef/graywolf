@@ -330,6 +330,16 @@ restored and removed from the OTA window; an existing key is never replaced.
 Stations hold two public keys and the `required` policy in NVS, set only from
 their WebUI or USB console (`OTASIGNKEY`, `OTASIGNREQUIRE`, `OTASIGN?`).
 
+**Signed delta base check** (`checkDeltaManifest` in `manifest.go`,
+`checkRunningBase` in `native.go`). Package type 1 carries the base image
+SHA-256 at bytes 44-75. It is accepted by `/preflight` only, as the
+`delta_manifest` query parameter: `Service.Start` verifies the operator
+signature and the candidate before opening USB, then the engine compares the
+base with the running SHA-256 of the authenticated HELLO. A mismatch fails the
+preparation and still releases the sessions. The manifest is never sent to the
+station, and patch transfer does not exist. The radio check is
+`tools/lora_ota/delta_base_bench` in the iGate repository.
+
 Options `replace_existing`, `require_offline`, `exercise_confirm_timeout` are
 per-attempt and default false; `expected_version` is required. Replacement
 explicitly destroys the inactive candidate checkpoint. Normal mode confirms

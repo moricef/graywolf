@@ -14,6 +14,7 @@ import (
 type CommandSigner func(recipient, signedTarget, controller, command string) (string, uint64, error)
 
 type preparationConfig struct {
+	delta                     *Manifest // operator signature already verified by Service.Start
 	Signer                    CommandSigner
 	Recipient, RelayRecipient string
 	SharedRelayRF             string
