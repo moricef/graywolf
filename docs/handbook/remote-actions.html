@@ -431,11 +431,46 @@
       Enter only the command, without <code>@@#</code> or <code>!RC1</code>.
       The same saved key, signed identity, counter and conversation route apply.
       Commands are trimmed and uppercased, must start with an ASCII letter,
-      and cannot contain spaces, colons, braces, pipes or tildes.
+      and cannot contain spaces, colons, braces, pipes or tildes. The value
+      after the first comma of a <code>CFG=</code> or <code>KEY=</code>
+      command keeps its case, and a <code>CFG=</code> text may contain spaces.
       Up to 41 ASCII characters are accepted; the available length decreases
       as the counter grows to keep the entire signed message within 67 characters.
       Graywolf rejects an oversized envelope without consuming a counter.
     </p>
+    <h3>Remote settings</h3>
+
+    <p>
+      With iGate firmware from commit <code>c1e340c</code> of
+      <code>experiment/lora-ota</code> on, the <strong>Remote settings</strong>
+      part of the same panel reads and changes the station&rsquo;s WebUI
+      settings over LoRa. Choose a <strong>Section</strong> and a
+      <strong>Setting</strong> by its WebUI label, then:
+    </p>
+    <ul>
+      <li><strong>Read</strong> asks the station for the value. The answer
+        appears as <strong>Station value</strong> and fills the field.</li>
+      <li><strong>Set</strong> sends the new value, chosen in a list, a
+        checkbox or a field with its range. The station applies it in memory
+        at once; <strong>Save config</strong> keeps it after a restart. A long
+        text is sent in several messages, each one once the station has
+        acknowledged the previous one.</li>
+      <li>A setting marked <strong>(radio link)</strong> (frequency,
+        spreading factor, bandwidth, coding rate, power) is held until the
+        restart: after <strong>Set</strong>, click <strong>Save config</strong>,
+        then <strong>Restart</strong>, then <strong>Confirm radio change</strong>
+        within 10 minutes on the new radio settings. Without confirmation the
+        station goes back to its previous configuration by itself.</li>
+      <li><strong>Install signing key</strong> installs Graywolf&rsquo;s
+        operator signing key in the chosen slot, and <strong>Read keys</strong>
+        shows the keys and the signature policy.</li>
+    </ul>
+    <p>
+      Passwords, Wi-Fi networks, the callsign, the remote management settings
+      and LoRa reception are not reachable remotely. The station accepts these
+      commands only when they are signed and received over LoRa.
+    </p>
+
     <p>
       The receiving firmware must implement the command. Signed OTA commands
       are supported by the iGate <code>experiment/lora-ota</code> firmware at

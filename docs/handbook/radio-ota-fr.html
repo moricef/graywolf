@@ -113,12 +113,14 @@
 <li>Sur un autre poste Graywolf, <b>Restore a backup</b> réinstalle la même clé. Graywolf ne remplace jamais une clé existante : la supprimer d’abord avec <b>Remove from Graywolf</b>.</li>
 </ol>
 <h3>Installer la clé publique sur chaque station</h3>
+<p><b>Par LoRa</b>, avec le firmware iGate à partir du commit <code>c1e340c</code> de <code>experiment/lora-ota</code> : ouvrir la conversation de la station dans <b>Messages</b>, cliquer sur ⚡, puis dans <b>Remote settings</b> choisir l’emplacement et cliquer sur <b>Install signing key</b>. Graywolf envoie la clé en deux messages signés ; la station répond <code>KEY SAVED &lt;emplacement&gt; &lt;id&gt; &lt;empreinte&gt;</code>, qui doit correspondre à celle de Graywolf. Une clé déjà présente dans l’emplacement est remplacée. Pour rendre la signature obligatoire, envoyer <code>KEY=REQUIRED,1</code> dans <b>Authenticated command</b> ; <b>Read keys</b> affiche les clés et la politique.</p>
+<p><b>En local</b>, sur tout firmware à partir de <code>fw-ota2.3-20261215</code> :</p>
 <ol>
 <li>Dans Graywolf, <b>Copy public key</b> copie la clé publique (43 caractères), sans secret.</li>
 <li>Sur la WebUI de la station, section <b>Radio update signing keys</b> : saisir le même <b>Key id</b> et la clé publique sur la ligne <b>Key 1</b>, puis <b>Save key</b>. L’empreinte affichée doit être celle de Graywolf.</li>
 <li>Cocher <b>Require an operator-signed image for every radio update</b>. Le réglage est enregistré aussitôt, sans redémarrage. Sans cette case, la station vérifie un manifeste reçu mais accepte encore une image non signée.</li>
 </ol>
-<p>Ces réglages ne se modifient que sur la WebUI de la station ou par sa console USB (<code>OTASIGNKEY</code>, <code>OTASIGNREQUIRE</code>, <code>OTASIGN?</code>), jamais par radio. Pendant une session OTA, la WebUI refuse toute modification.</p>
+<p>En local, ces réglages se modifient sur la WebUI de la station ou par sa console USB (<code>OTASIGNKEY</code>, <code>OTASIGNREQUIRE</code>, <code>OTASIGN?</code>). Par LoRa, les commandes <code>KEY=</code> font de même ; elles ne sont acceptées que signées et reçues par LoRa. Pendant une session OTA, la WebUI refuse toute modification.</p>
 <h3>Mettre à jour</h3>
 <p>Rien ne change dans la fenêtre OTA : Graywolf signe l’image automatiquement et l’indique (<b>Signed manifest (key 1) verified by the station</b>). Conditions : l’image provient d’un build OTA du 14 décembre 2026 ou plus récent, qui porte le marqueur de sa carte ; la version attendue tient en 24 caractères au plus. Une reprise après pause réutilise exactement le même manifeste. <b>Send unsigned</b> ne sert qu’à envoyer une image plus ancienne à une station qui n’exige pas la signature.</p>
 <table>

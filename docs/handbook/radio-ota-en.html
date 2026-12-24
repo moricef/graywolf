@@ -113,12 +113,14 @@
 <li>On another Graywolf, <b>Restore a backup</b> installs the same key. Graywolf never replaces an existing key: remove it first with <b>Remove from Graywolf</b>.</li>
 </ol>
 <h3>Install the public key on each station</h3>
+<p><b>Over LoRa</b>, with iGate firmware from commit <code>c1e340c</code> of <code>experiment/lora-ota</code> on: open the station’s conversation in <b>Messages</b>, click ⚡, and in <b>Remote settings</b> choose the slot, then <b>Install signing key</b>. Graywolf sends the key in two signed messages; the station answers <code>KEY SAVED &lt;slot&gt; &lt;id&gt; &lt;fingerprint&gt;</code>, which must match Graywolf’s. A key already in the slot is replaced. To make signatures mandatory, send <code>KEY=REQUIRED,1</code> in <b>Authenticated command</b>; <b>Read keys</b> shows the keys and the policy.</p>
+<p><b>Locally</b>, on any firmware from <code>fw-ota2.3-20261215</code>:</p>
 <ol>
 <li>In Graywolf, <b>Copy public key</b> copies the public key (43 characters), no secret.</li>
 <li>On the station’s WebUI, section <b>Radio update signing keys</b>: enter the same <b>Key id</b> and the public key on the <b>Key 1</b> line, then <b>Save key</b>. The fingerprint shown must match Graywolf’s.</li>
 <li>Tick <b>Require an operator-signed image for every radio update</b>. It is saved at once, without a reboot. Without it, the station checks a manifest it receives but still accepts an unsigned image.</li>
 </ol>
-<p>These settings change only on the station’s WebUI or its USB console (<code>OTASIGNKEY</code>, <code>OTASIGNREQUIRE</code>, <code>OTASIGN?</code>), never over radio. During an OTA session the WebUI refuses any change.</p>
+<p>Locally, these settings change on the station’s WebUI or its USB console (<code>OTASIGNKEY</code>, <code>OTASIGNREQUIRE</code>, <code>OTASIGN?</code>). Over LoRa, the <code>KEY=</code> commands do the same; they are accepted only signed and received over LoRa. During an OTA session the WebUI refuses any change.</p>
 <h3>Updating</h3>
 <p>Nothing changes in the OTA window: Graywolf signs the image automatically and says so (<b>Signed manifest (key 1) verified by the station</b>). Requirements: the image comes from an OTA build of 14 December 2026 or later, which carries its board marker; the expected version is at most 24 characters. A resume after a pause reuses exactly the same manifest. <b>Send unsigned</b> is only for an older image sent to a station that does not require signatures.</p>
 <table>
