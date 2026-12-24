@@ -34,7 +34,6 @@ export const REMOTE_SETTINGS = [
   { name: 'digi.backupDigiMode', section: 'Digipeater', label: "Backup digipeater mode", kind: 'bool', min: 0, max: 1 },
   { name: 'digi.regionalAliases', section: 'Digipeater', label: "Regional alias bases", kind: 'text', maxLength: 60 },
   { name: 'digi.regionalMaxHops', section: 'Digipeater', label: "Maximum regional hops", kind: 'int', min: 1, max: 9 },
-  { name: 'lora.rxActive', section: 'LoRa', label: "Enable LoRa Rx", kind: 'bool', min: 0, max: 1, link: true },
   { name: 'lora.rxFreq', section: 'LoRa', label: "Rx frequency (Hz)", kind: 'int', min: 137000000, max: 1020000000, link: true },
   { name: 'lora.rxSpreadingFactor', section: 'LoRa', label: "Rx spreading factor", kind: 'int', min: 5, max: 12, link: true, options: [{value: 5, label: "SF5"}, {value: 6, label: "SF6"}, {value: 7, label: "SF7"}, {value: 8, label: "SF8"}, {value: 9, label: "SF9"}, {value: 10, label: "SF10"}, {value: 11, label: "SF11"}, {value: 12, label: "SF12"}] },
   { name: 'lora.rxCodingRate4', section: 'LoRa', label: "Rx coding rate", kind: 'int', min: 5, max: 8, link: true, options: [{value: 5, label: "4/5"}, {value: 6, label: "4/6"}, {value: 7, label: "4/7"}, {value: 8, label: "4/8"}] },
