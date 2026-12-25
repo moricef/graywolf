@@ -8,12 +8,17 @@ import (
 	"time"
 )
 
-// LocalSF is the controller's saved RX and TX spreading factors.
+// LocalSF is the controller's saved RX and TX settings. Firmware with only
+// LOCALSF leaves the frequency and coding rate fields empty.
 type LocalSF struct {
-	RX  int `json:"rx_sf"`
-	TX  int `json:"tx_sf"`
-	Min int `json:"min_sf"`
-	Max int `json:"max_sf"`
+	RX          int `json:"rx_sf"`
+	TX          int `json:"tx_sf"`
+	Min         int `json:"min_sf"`
+	Max         int `json:"max_sf"`
+	RXFrequency int `json:"rx_frequency_hz,omitempty"`
+	TXFrequency int `json:"tx_frequency_hz,omitempty"`
+	RXCR        int `json:"rx_cr,omitempty"`
+	TXCR        int `json:"tx_cr,omitempty"`
 }
 
 func ReadLocalSF(ctx context.Context, port, station string, want *LocalSF) (LocalSF, error) {
@@ -36,8 +41,9 @@ func localSF(ctx context.Context, port, station string, want *LocalSF, open func
 		return LocalSF{}, err
 	}
 	b := &bridge{port: dev, clock: clock}
-	query := "LOCALSF " + station + " ?"
-	read := func(command string, repeat bool) (LocalSF, bool, error) {
+	query := "LOCALRADIO " + station + " ?"
+	legacyQuery := "LOCALSF " + station + " ?"
+	read := func(command string, repeat, discover bool) (LocalSF, bool, error) {
 		end := clock.Now().Add(35 * time.Second)
 		next := time.Time{}
 		for clock.Now().Before(end) {
@@ -50,6 +56,11 @@ func localSF(ctx context.Context, port, station string, want *LocalSF, open func
 				}
 				next = end
 				if repeat {
+					if discover {
+						if err := b.write(legacyQuery + "\n"); err != nil {
+							return LocalSF{}, false, err
+						}
+					}
 					next = clock.Now().Add(time.Second)
 				}
 			}
@@ -57,24 +68,29 @@ func localSF(ctx context.Context, port, station string, want *LocalSF, open func
 			if err != nil {
 				return LocalSF{}, false, err
 			}
-			if !strings.HasPrefix(line, "LOCALSF ") {
+			op, status, ok := strings.Cut(line, " ")
+			expectedOp, _, _ := strings.Cut(command, " ")
+			if !ok || (op != expectedOp && !(discover && op == "LOCALSF")) {
 				continue
 			}
-			switch line {
-			case "LOCALSF RESTARTING":
+			switch status {
+			case "RESTARTING":
 				if !repeat {
 					return LocalSF{}, true, nil
 				}
 				continue
-			case "LOCALSF WRONG_STATION":
+			case "WRONG_STATION":
 				return LocalSF{}, false, fmt.Errorf("this USB port is not controller %s", station)
-			case "LOCALSF BUSY":
+			case "BUSY":
 				return LocalSF{}, false, fmt.Errorf("controller has an OTA or an unconfirmed radio change")
-			case "LOCALSF INVALID_SF", "LOCALSF SAVE_FAILED":
-				return LocalSF{}, false, fmt.Errorf("controller refused the radio change (%s)", strings.TrimPrefix(line, "LOCALSF "))
+			case "INVALID_SF", "INVALID_PROFILE", "SAVE_FAILED":
+				return LocalSF{}, false, fmt.Errorf("controller refused the radio change (%s)", status)
 			}
+			if !repeat {
+				continue
+			} // a leftover read reply is not a save acknowledgement
 			fields := strings.Fields(line)
-			if len(fields) != 6 || fields[1] != station {
+			if ((op == "LOCALRADIO" && len(fields) != 10) || (op == "LOCALSF" && len(fields) != 6)) || fields[1] != station {
 				continue
 			}
 			var got LocalSF
@@ -88,21 +104,44 @@ func localSF(ctx context.Context, port, station string, want *LocalSF, open func
 			if got.Min > got.Max {
 				return LocalSF{}, false, fmt.Errorf("invalid controller SF range")
 			}
+			if op == "LOCALRADIO" {
+				for i, dst := range []*int{&got.RXFrequency, &got.TXFrequency, &got.RXCR, &got.TXCR} {
+					n, err := strconv.Atoi(fields[6+i])
+					if err != nil {
+						return LocalSF{}, false, fmt.Errorf("invalid controller radio profile")
+					}
+					*dst = n
+				}
+				if !got.validFrequencyCR() {
+					return LocalSF{}, false, fmt.Errorf("invalid controller frequencies or coding rates")
+				}
+			}
 			return got, false, nil
 		}
 		return LocalSF{}, false, fmt.Errorf("no reply to the local radio command. Check the USB port and firmware support")
 	}
-	current, _, err := read(query, true)
+	current, _, err := read(query, true, true)
 	if err != nil || want == nil {
 		return current, err
 	}
 	if want.RX < current.Min || want.RX > current.Max || want.TX < current.Min || want.TX > current.Max {
 		return LocalSF{}, fmt.Errorf("both spreading factors must be between %d and %d for this controller", current.Min, current.Max)
 	}
-	if want.RX == current.RX && want.TX == current.TX {
+	profileRequested := want.RXFrequency != 0 || want.TXFrequency != 0 || want.RXCR != 0 || want.TXCR != 0
+	command := fmt.Sprintf("LOCALSF %s %d %d", station, want.RX, want.TX)
+	if profileRequested {
+		if current.RXFrequency == 0 {
+			return LocalSF{}, fmt.Errorf("controller firmware supports SF only; update it for frequency and coding rate")
+		}
+		if !want.validFrequencyCR() {
+			return LocalSF{}, fmt.Errorf("provide both frequencies in Hz and both coding rates from 5 to 8")
+		}
+		command = fmt.Sprintf("LOCALRADIO %s %d %d %d %d %d %d", station, want.RX, want.TX, want.RXFrequency, want.TXFrequency, want.RXCR, want.TXCR)
+	}
+	if current.matches(*want, profileRequested) {
 		return current, nil
 	}
-	_, restarting, err := read(fmt.Sprintf("LOCALSF %s %d %d", station, want.RX, want.TX), false)
+	_, restarting, err := read(command, false, false)
 	if err != nil {
 		return LocalSF{}, err
 	}
@@ -111,12 +150,27 @@ func localSF(ctx context.Context, port, station string, want *LocalSF, open func
 		// take several more seconds to join Wi-Fi during boot.
 		clock.Sleep(2 * time.Second)
 	}
-	got, _, err := read(query, true)
+	if current.RXFrequency == 0 {
+		query = legacyQuery
+	}
+	got, _, err := read(query, true, false)
 	if err != nil {
 		return LocalSF{}, fmt.Errorf("radio change sent, readback failed: %w", err)
 	}
-	if got.RX != want.RX || got.TX != want.TX {
+	if !got.matches(*want, profileRequested) {
 		return LocalSF{}, fmt.Errorf("controller did not report requested RX/TX values")
 	}
 	return got, nil
+}
+
+func (p LocalSF) validFrequencyCR() bool {
+	return p.RXFrequency >= 137000000 && p.RXFrequency <= 1020000000 &&
+		p.TXFrequency >= 137000000 && p.TXFrequency <= 1020000000 &&
+		p.RXCR >= 5 && p.RXCR <= 8 && p.TXCR >= 5 && p.TXCR <= 8
+}
+
+func (p LocalSF) matches(want LocalSF, profile bool) bool {
+	return p.RX == want.RX && p.TX == want.TX && (!profile ||
+		p.RXFrequency == want.RXFrequency && p.TXFrequency == want.TXFrequency &&
+			p.RXCR == want.RXCR && p.TXCR == want.TXCR)
 }

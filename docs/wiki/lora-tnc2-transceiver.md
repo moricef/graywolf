@@ -90,16 +90,18 @@ the incoming text record, so Graywolf's exact bytes-to-port guarantee does not
 imply byte-for-byte identity after the firmware's input processing for records
 with leading or trailing whitespace.
 
-## Local iGate spreading factors
+## Local iGate radio profile
 
 In **Settings → TNC2 → Local radio**, choose the USB console of Graywolf's
-configured station and select **Read radio**. The panel requires iGate
-firmware with the `LOCALSF` command. The controller checks its callsign
+configured station and select **Read radio**. The panel supports separate
+RX and TX frequencies (Hz), spreading factors, and coding rates. A
+controller with only the `LOCALSF` command exposes SF. The `LOCALRADIO`
+command exposes all six fields. The controller checks its callsign
 before applying any change. An active OTA job or a port assigned to another
 radio interface blocks this operation.
 
-**Save SF** saves the two settings and restarts the controller. Graywolf
-reads them back over USB. **Restore RX … / TX …** returns to the original
+**Save radio** saves the profile and restarts the controller. Graywolf
+reads them back over USB. **Restore original settings** returns to the original
 reading. The browser tab remembers this reading while moving between
 TNC2 settings and Messages. The controller keeps its saved factors across
 reboots. TNC2 over TCP reconnects after startup.

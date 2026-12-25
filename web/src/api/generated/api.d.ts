@@ -2335,7 +2335,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read or set the local controller's LoRa spreading factors over USB */
+        /** Read or set the local controller's LoRa frequencies, spreading factors and coding rates over USB */
         post: operations["localRadioSF"];
         delete?: never;
         options?: never;
@@ -4243,7 +4243,11 @@ export interface components {
         "radioota.LocalSF": {
             max_sf?: number;
             min_sf?: number;
+            rx_cr?: number;
+            rx_frequency_hz?: number;
             rx_sf?: number;
+            tx_cr?: number;
+            tx_frequency_hz?: number;
             tx_sf?: number;
         };
         "radioota.Options": {
@@ -4690,7 +4694,11 @@ export interface components {
         };
         "webapi.localRadioSFRequest": {
             port?: string;
+            rx_cr?: number;
+            rx_frequency_hz?: number;
             rx_sf?: number;
+            tx_cr?: number;
+            tx_frequency_hz?: number;
             tx_sf?: number;
         };
         "webapi.packetDTO": {
@@ -12652,7 +12660,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description USB port and optional RX/TX spreading factors */
+        /** @description USB port and optional RX/TX radio settings */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["webapi.localRadioSFRequest"];

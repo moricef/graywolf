@@ -3034,7 +3034,15 @@ definitions:
         type: integer
       min_sf:
         type: integer
+      rx_cr:
+        type: integer
+      rx_frequency_hz:
+        type: integer
       rx_sf:
+        type: integer
+      tx_cr:
+        type: integer
+      tx_frequency_hz:
         type: integer
       tx_sf:
         type: integer
@@ -3825,7 +3833,15 @@ definitions:
     properties:
       port:
         type: string
+      rx_cr:
+        type: integer
+      rx_frequency_hz:
+        type: integer
       rx_sf:
+        type: integer
+      tx_cr:
+        type: integer
+      tx_frequency_hz:
         type: integer
       tx_sf:
         type: integer
@@ -9676,7 +9692,7 @@ paths:
         - application/json
       operationId: localRadioSF
       parameters:
-        - description: USB port and optional RX/TX spreading factors
+        - description: USB port and optional RX/TX radio settings
           in: body
           name: body
           required: true
@@ -9691,7 +9707,7 @@ paths:
             $ref: '#/definitions/radioota.LocalSF'
       security:
         - CookieAuth: []
-      summary: Read or set the local controller's LoRa spreading factors over USB
+      summary: Read or set the local controller's LoRa frequencies, spreading factors and coding rates over USB
       tags:
         - radio-ota
   /tx-timing:

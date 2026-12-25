@@ -1,5 +1,5 @@
 <script>
-  import { Box, Button, Select } from '@chrissnell/chonky-ui';
+  import { Box, Button, Input, Select } from '@chrissnell/chonky-ui';
   import { otaRequest } from '../lib/remote_actions/radioOta.js';
 
   let { ports = [] } = $props();
@@ -8,6 +8,24 @@
   let initial = $state(null);
   let rx = $state('');
   let tx = $state('');
+  let rxFrequency = $state();
+  let txFrequency = $state();
+  let rxCR = $state('');
+  let txCR = $state('');
+  const codingRates = [5,6,7,8].map(n => ({value:String(n),label:`4/${n}`}));
+  const fullProfile = $derived(!!current?.rx_frequency_hz);
+  const desired = $derived(fullProfile
+    ? {rx_sf:Number(rx), tx_sf:Number(tx), rx_frequency_hz:Number(rxFrequency), tx_frequency_hz:Number(txFrequency), rx_cr:Number(rxCR), tx_cr:Number(txCR)}
+    : {rx_sf:Number(rx), tx_sf:Number(tx)});
+  const profileValid = $derived(!fullProfile ||
+    [desired.rx_frequency_hz, desired.tx_frequency_hz].every(n => Number.isInteger(n) && n>=137000000 && n<=1020000000));
+  const differs = (a,b) => !!a && !!b && Object.keys(settings(a)).some(key => a[key] !== b[key]);
+  function settings(profile) {
+    const {rx_sf, tx_sf, rx_frequency_hz, tx_frequency_hz, rx_cr, tx_cr} = profile;
+    return rx_frequency_hz
+      ? {rx_sf, tx_sf, rx_frequency_hz, tx_frequency_hz, rx_cr, tx_cr}
+      : {rx_sf, tx_sf};
+  }
   let busy = $state(false);
   let notice = $state('');
   let error = $state('');
@@ -36,11 +54,16 @@
       const result = await otaRequest('/tnc2/local-radio', {
         method:'POST', body:{port,...want}, timeoutMs:75000,
       });
-      if (!initial) initial = JSON.parse(sessionStorage.getItem(storageKey) || 'null') || result;
-      if (want && result.rx_sf===initial.rx_sf && result.tx_sf===initial.tx_sf) sessionStorage.removeItem(storageKey);
+      if (!initial) initial = {...settings(result), ...JSON.parse(sessionStorage.getItem(storageKey) || '{}')};
+      if (!result.rx_frequency_hz) initial = { rx_sf:initial.rx_sf, tx_sf:initial.tx_sf };
+      if (want && !differs(initial,result)) sessionStorage.removeItem(storageKey);
       current = result;
       rx = String(result.rx_sf);
       tx = String(result.tx_sf);
+      rxFrequency = result.rx_frequency_hz;
+      txFrequency = result.tx_frequency_hz;
+      rxCR = String(result.rx_cr ?? '');
+      txCR = String(result.tx_cr ?? '');
       if (want) notice = 'Saved and read back from the radio.';
     } catch (e) {
       error = e.message;
@@ -61,17 +84,28 @@
       <Select id="local-radio-rx" bind:value={rx} options={choices} disabled={busy} />
       <label for="local-radio-tx">Transmit spreading factor</label>
       <Select id="local-radio-tx" bind:value={tx} options={choices} disabled={busy} />
+      {#if fullProfile}
+        <label for="local-radio-rx-freq">Receive frequency (Hz)</label>
+        <Input id="local-radio-rx-freq" type="number" step="1" min="137000000" max="1020000000" bind:value={rxFrequency} disabled={busy} />
+        <label for="local-radio-tx-freq">Transmit frequency (Hz)</label>
+        <Input id="local-radio-tx-freq" type="number" step="1" min="137000000" max="1020000000" bind:value={txFrequency} disabled={busy} />
+        <label for="local-radio-rx-cr">Receive coding rate</label>
+        <Select id="local-radio-rx-cr" bind:value={rxCR} options={codingRates} disabled={busy} />
+        <label for="local-radio-tx-cr">Transmit coding rate</label>
+        <Select id="local-radio-tx-cr" bind:value={txCR} options={codingRates} disabled={busy} />
+      {/if}
     {/if}
   </div>
   <div class="actions">
     <Button variant="secondary" disabled={!port || busy} onclick={() => exchange()}>Read radio</Button>
     {#if current}
-      <Button disabled={busy || (Number(rx)===current.rx_sf && Number(tx)===current.tx_sf)}
-        onclick={() => exchange({rx_sf:Number(rx),tx_sf:Number(tx)})}>Save SF</Button>
-      <Button variant="secondary" disabled={busy || (initial.rx_sf===current.rx_sf && initial.tx_sf===current.tx_sf)}
-        onclick={() => exchange({rx_sf:initial.rx_sf,tx_sf:initial.tx_sf})}>Restore RX SF{initial.rx_sf} / TX SF{initial.tx_sf}</Button>
+      <Button disabled={busy || !profileValid || !differs(desired,current)}
+        onclick={() => exchange(desired)}>Save radio</Button>
+      <Button variant="secondary" disabled={busy || !differs(initial,current)}
+        onclick={() => exchange(settings(initial))}>Restore original settings</Button>
     {/if}
   </div>
+  {#if current && !fullProfile}<p class="hint">This firmware exposes only SF. Update the iGate to edit frequencies and coding rates.</p>{/if}
   {#if busy}<p role="status">Waiting for the USB console…</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}

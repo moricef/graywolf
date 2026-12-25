@@ -9,12 +9,12 @@ import (
 	"github.com/chrissnell/graywolf/pkg/radioota"
 )
 
-// @Summary Read or set the local controller's LoRa spreading factors over USB
+// @Summary Read or set the local controller's LoRa frequencies, spreading factors and coding rates over USB
 // @Tags radio-ota
 // @ID localRadioSF
 // @Accept json
 // @Produce json
-// @Param body body localRadioSFRequest true "USB port and optional RX/TX spreading factors"
+// @Param body body localRadioSFRequest true "USB port and optional RX/TX radio settings"
 // @Success 200 {object} radioota.LocalSF
 // @Security CookieAuth
 // @Router /tnc2/local-radio [post]
@@ -51,6 +51,16 @@ func (s *Server) localRadioSF(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, "read controller callsign", err)
 		return
 	}
+	fields := 0
+	for _, field := range []*int{in.RXFrequency, in.TXFrequency, in.RXCR, in.TXCR} {
+		if field != nil {
+			fields++
+		}
+	}
+	if fields != 0 && (fields != 4 || in.RX == nil) {
+		badRequest(w, "provide both frequencies, both coding rates and both spreading factors together")
+		return
+	}
 	var want *radioota.LocalSF
 	if in.RX != nil {
 		if *in.RX < 5 || *in.RX > 12 || *in.TX < 5 || *in.TX > 12 {
@@ -58,6 +68,15 @@ func (s *Server) localRadioSF(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		want = &radioota.LocalSF{RX: *in.RX, TX: *in.TX}
+		if fields == 4 {
+			want.RXFrequency, want.TXFrequency = *in.RXFrequency, *in.TXFrequency
+			want.RXCR, want.TXCR = *in.RXCR, *in.TXCR
+			if want.RXFrequency < 137000000 || want.RXFrequency > 1020000000 || want.TXFrequency < 137000000 || want.TXFrequency > 1020000000 ||
+				want.RXCR < 5 || want.RXCR > 8 || want.TXCR < 5 || want.TXCR > 8 {
+				badRequest(w, "frequencies must be in Hz and coding rates must be integers from 5 to 8")
+				return
+			}
+		}
 	}
 	got, err := radioota.ReadLocalSF(r.Context(), port, strings.ToUpper(strings.TrimSpace(station)), want)
 	if err != nil {
@@ -68,7 +87,11 @@ func (s *Server) localRadioSF(w http.ResponseWriter, r *http.Request) {
 }
 
 type localRadioSFRequest struct {
-	Port string `json:"port"`
-	RX   *int   `json:"rx_sf,omitempty"`
-	TX   *int   `json:"tx_sf,omitempty"`
+	Port        string `json:"port"`
+	RX          *int   `json:"rx_sf,omitempty"`
+	TX          *int   `json:"tx_sf,omitempty"`
+	RXFrequency *int   `json:"rx_frequency_hz,omitempty"`
+	TXFrequency *int   `json:"tx_frequency_hz,omitempty"`
+	RXCR        *int   `json:"rx_cr,omitempty"`
+	TXCR        *int   `json:"tx_cr,omitempty"`
 }

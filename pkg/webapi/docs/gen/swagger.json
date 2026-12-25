@@ -9057,11 +9057,11 @@
                 "tags": [
                     "radio-ota"
                 ],
-                "summary": "Read or set the local controller's LoRa spreading factors over USB",
+                "summary": "Read or set the local controller's LoRa frequencies, spreading factors and coding rates over USB",
                 "operationId": "localRadioSF",
                 "parameters": [
                     {
-                        "description": "USB port and optional RX/TX spreading factors",
+                        "description": "USB port and optional RX/TX radio settings",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -13585,7 +13585,19 @@
                 "min_sf": {
                     "type": "integer"
                 },
+                "rx_cr": {
+                    "type": "integer"
+                },
+                "rx_frequency_hz": {
+                    "type": "integer"
+                },
                 "rx_sf": {
+                    "type": "integer"
+                },
+                "tx_cr": {
+                    "type": "integer"
+                },
+                "tx_frequency_hz": {
                     "type": "integer"
                 },
                 "tx_sf": {
@@ -14730,7 +14742,19 @@
                 "port": {
                     "type": "string"
                 },
+                "rx_cr": {
+                    "type": "integer"
+                },
+                "rx_frequency_hz": {
+                    "type": "integer"
+                },
                 "rx_sf": {
+                    "type": "integer"
+                },
+                "tx_cr": {
+                    "type": "integer"
+                },
+                "tx_frequency_hz": {
                     "type": "integer"
                 },
                 "tx_sf": {

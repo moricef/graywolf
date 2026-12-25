@@ -14,6 +14,8 @@ type localSFFake struct {
 
 func (p *localSFFake) Write(b []byte) (int, error) {
 	switch string(b) {
+	case "LOCALRADIO F4MLV-2 ?\n":
+		// Legacy USB firmware understands LOCALSF only.
 	case "LOCALSF F4MLV-2 ?\n":
 		p.queries++
 		switch {
@@ -31,6 +33,39 @@ func (p *localSFFake) Write(b []byte) (int, error) {
 		panic("unexpected command " + string(b))
 	}
 	return len(b), nil
+}
+
+type localProfileFake struct {
+	*fakeOTA
+	saved bool
+}
+
+func (p *localProfileFake) Write(b []byte) (int, error) {
+	switch string(b) {
+	case "LOCALRADIO F4MLV-2 ?\n":
+		if p.saved {
+			p.rx.WriteString("LOCALRADIO F4MLV-2 12 12 7 12 433775000 434100000 5 6\n")
+		} else {
+			p.rx.WriteString("LOCALRADIO F4MLV-2 12 12 7 12 433775000 433775000 5 5\n")
+		}
+	case "LOCALSF F4MLV-2 ?\n":
+		p.rx.WriteString("LOCALSF F4MLV-2 12 12 7 12\n")
+	case "LOCALRADIO F4MLV-2 12 12 433775000 434100000 5 6\n":
+		p.saved = true
+		p.rx.WriteString("LOCALRADIO RESTARTING\n")
+	default:
+		panic("unexpected command " + string(b))
+	}
+	return len(b), nil
+}
+
+func TestLocalRadioProfileKeepsSeparateFrequencyAndCodingRate(t *testing.T) {
+	p := &localProfileFake{fakeOTA: newFakeOTA(0x54474732)}
+	want := &LocalSF{RX: 12, TX: 12, RXFrequency: 433775000, TXFrequency: 434100000, RXCR: 5, TXCR: 6}
+	got, err := localSF(context.Background(), "test", "F4MLV-2", want, func(string) (otaPort, error) { return p, nil }, p.clock)
+	if err != nil || !p.saved || !got.matches(*want, true) {
+		t.Fatalf("profile=%+v saved=%t err=%v", got, p.saved, err)
+	}
 }
 
 func TestLocalSFWritesOnlyAfterMatchingStationAndReadsBack(t *testing.T) {
