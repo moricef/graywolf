@@ -244,6 +244,24 @@ func TestFailedFinalChecksDoNotHideConfirmedFirmware(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedRestorationKeepsInstallationResult(t *testing.T) {
+	s := New(t.TempDir(), func(_ []string, out io.Writer) error {
+		writeSuccess(out)
+		json.NewEncoder(out).Encode(map[string]any{"event": "restoration_unconfirmed"})
+		return errors.New("bridge timeout")
+	})
+	if err := s.Save("X", settings()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Start("X", "N7UV-13", "N7UV", secret, image(), Options{ExpectedVersion: "4.0.2RXT-OTA-B"}); err != nil {
+		t.Fatal(err)
+	}
+	j := wait(t, s, "X")
+	if j.State != "failed" || !j.PostInstallVerified || !strings.Contains(j.Error, "installed and verified") {
+		t.Fatal(j)
+	}
+}
+
 func writeSuccess(w io.Writer) {
 	b := image()
 	sum := sha256.Sum256(b)

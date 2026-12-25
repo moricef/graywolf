@@ -482,6 +482,11 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	e.emit("verified", map[string]any{"elapsed_s": e.clock.Now().Sub(started).Seconds(), "start_offset": startOffset, "repairs": repairs, "retries": e.retries, "reply": result.Proof})
 	return result, nil
 }
+
+// controllerServiceWait covers a controller sending its telemetry description,
+// beacon and queued SF12 traffic without reading its console.
+const controllerServiceWait = 45 * time.Second
+
 func (e *nativeEngine) close() error {
 	e.closing = true
 	var restoreErr error
@@ -499,25 +504,40 @@ func (e *nativeEngine) close() error {
 		// A failure report can arrive just before an ordinary APRS transmission.
 		offTimeout += e.normal.airtime(255)
 	}
+	// The firmware UART keeps the transfer baud after BRIDGE OFF. Restore its
+	// console first: once the bridge closes, the controller sends its overdue
+	// beacon and telemetry, which can hold the console for over 20 seconds.
+	// While watching, that service already runs, so allow for it here.
+	baudTimeout := 5 * time.Second
+	if e.watching {
+		baudTimeout = controllerServiceWait
+	}
+	baudErr := e.bridge.command("OTABRIDGE 115200", "OTABRIDGE OK", baudTimeout, time.Second)
+	if baudErr == nil {
+		baudErr = e.bridge.port.SetMode(&serial.Mode{BaudRate: 115200, DataBits: 8, Parity: serial.NoParity, StopBits: serial.OneStopBit})
+	}
+	if baudErr == nil {
+		e.clock.Sleep(100 * time.Millisecond)
+	}
+	// Always restore the radio, even when the console speed is not confirmed.
 	offErr := e.bridge.command("BRIDGE OFF", "BRIDGE OFF OK", offTimeout, 500*time.Millisecond)
+	if baudErr != nil && errors.Is(offErr, errRadioTimeout) {
+		// The controller may have changed speed and only its answer was lost.
+		if e.bridge.port.SetMode(&serial.Mode{BaudRate: 115200, DataBits: 8, Parity: serial.NoParity, StopBits: serial.OneStopBit}) == nil {
+			offErr = e.bridge.command("BRIDGE OFF", "BRIDGE OFF OK", offTimeout, 500*time.Millisecond)
+			if offErr == nil {
+				baudErr = nil
+			}
+		}
+	}
 	var profileErr error
 	if offErr == nil && e.targetNormal != nil && *e.targetNormal != e.savedNormal {
 		// The controller resumes its own station duties as soon as the bridge
 		// closes; a queued SF12 transmission can hold its console for seconds.
-		profileErr = e.bridge.command("RADIOPROFILE", profileLine("RADIOPROFILE", e.savedNormal), 20*time.Second, time.Second)
-	}
-	// BRIDGE OFF restores RF but leaves the firmware UART at the transfer baud.
-	// Restore its console explicitly so a subsequent non-resetting open works,
-	// including when the profile proof above failed.
-	if offErr == nil {
-		// Same reason as RADIOPROFILE above: the controller may be transmitting.
-		offErr = e.bridge.command("OTABRIDGE 115200", "OTABRIDGE OK", 20*time.Second, time.Second)
-		if offErr == nil {
-			offErr = e.bridge.port.SetMode(&serial.Mode{BaudRate: 115200, DataBits: 8, Parity: serial.NoParity, StopBits: serial.OneStopBit})
-		}
+		profileErr = e.bridge.command("RADIOPROFILE", profileLine("RADIOPROFILE", e.savedNormal), controllerServiceWait, time.Second)
 	}
 	closeErr := e.bridge.port.Close()
-	offErr = errors.Join(offErr, profileErr)
+	offErr = errors.Join(offErr, baudErr, profileErr)
 	if offErr == nil {
 		e.emit("controller_service_restored", nil)
 	}

@@ -75,6 +75,12 @@ type fakeOTA struct {
 	signedManifests [][]byte
 	manifestReady   bool
 	startsSigned    []bool
+	// busyAfterOff: after BRIDGE OFF the controller sends its own traffic and
+	// leaves the console unread for that long. loseBaudReply drops the answer
+	// to OTABRIDGE 115200 although the speed changes.
+	busyAfterOff  time.Duration
+	busyUntil     time.Time
+	loseBaudReply bool
 }
 
 func newFakeOTA(board uint32) *fakeOTA {
@@ -170,11 +176,13 @@ func (p *fakeOTA) reply(op, status byte, offset uint32, body []byte) {
 }
 func (p *fakeOTA) Write(b []byte) (int, error) {
 	line := strings.TrimSpace(string(b))
+	if p.hostBaud != p.deviceBaud || p.clock.Now().Before(p.busyUntil) {
+		return len(b), nil
+	}
 	switch {
+	case p.loseBaudReply && line == "OTABRIDGE 115200":
+		p.deviceBaud = 115200
 	case strings.HasPrefix(line, "OTABRIDGE "):
-		if p.hostBaud != p.deviceBaud {
-			return len(b), nil
-		}
 		if p.failOpenStep != "handshake" {
 			p.rx.WriteString("OTABRIDGE OK\n")
 			baud, err := strconv.Atoi(strings.TrimPrefix(line, "OTABRIDGE "))
@@ -192,6 +200,7 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 		p.bridgeOff = true
 		if p.fault != "restore" {
 			p.rx.WriteString("BRIDGE OFF OK\n")
+			p.busyUntil = p.clock.Now().Add(p.busyAfterOff)
 		}
 	case strings.HasPrefix(line, "TX "):
 		p.rx.WriteString("TXDONE 0\n")
@@ -434,6 +443,21 @@ func TestNativeFailuresRecoveryAndPause(t *testing.T) {
 				t.Fatal("port not restored/closed")
 			}
 		})
+	}
+}
+func TestControllerRestoredBeforeItsOverdueTraffic(t *testing.T) {
+	for _, lost := range []bool{false, true} {
+		p := newFakeOTA(0x484c5633)
+		p.busyAfterOff = time.Minute
+		p.loseBaudReply = lost
+		p.image = bytes.Repeat([]byte{0xa7}, 512)
+		var out bytes.Buffer
+		if err := runNative(nativeArgs(t, p), &out, func(string) (otaPort, error) { return p, nil }, p.clock); err != nil {
+			t.Fatal(lost, err)
+		}
+		if !p.bridgeOff || p.deviceBaud != 115200 || p.hostBaud != 115200 || !strings.Contains(out.String(), "controller_service_restored") || strings.Contains(out.String(), "restoration_unconfirmed") {
+			t.Fatal(lost, p.bridgeOff, p.deviceBaud, p.hostBaud)
+		}
 	}
 }
 func TestNativeBridgeErrorsAlwaysClose(t *testing.T) {

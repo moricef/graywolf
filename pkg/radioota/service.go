@@ -904,6 +904,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 	} else if j.Phase == "paused" {
 		j.State = "paused"
 	} else {
+		restorationFailed := j.Phase == "restoration_failed"
 		j.State = "failed"
 		j.Phase = "failed"
 		if j.Error == "" {
@@ -911,6 +912,9 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 		}
 		if j.confirmed {
 			j.Error = "The new firmware was confirmed over radio, but final engine checks did not complete."
+			if j.PostInstallVerified && restorationFailed {
+				j.Error = "The new firmware is installed and verified. The return of the controller or relay to normal service could not be confirmed: check it before the next update."
+			}
 		}
 	}
 	if scan.Err() != nil {
