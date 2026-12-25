@@ -59,8 +59,9 @@
           transfer: data.settings.transfer.frequency_hz ? data.settings.transfer : emptyProfile() };
         frequencies = {normal: cfg.normal.frequency_hz ? String(cfg.normal.frequency_hz / 1000000) : '', transfer: cfg.transfer.frequency_hz ? String(cfg.transfer.frequency_hz / 1000000) : '',target_normal:cfg.target_normal?.frequency_hz ? String(cfg.target_normal.frequency_hz / 1000000):''};
         editing = !cfg.bridge; loaded = true;
-        loadSigningKey();
       }
+      // A radio settings draft skips the first read, so do not depend on it.
+      if (first || !signing) loadSigningKey();
     } catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
     finally { if (isCurrent(destination, requestGeneration)) refreshing = false; }
   }

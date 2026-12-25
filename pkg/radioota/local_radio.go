@@ -136,6 +136,9 @@ func localSF(ctx context.Context, port, station string, want *LocalSF, open func
 		if !want.validFrequencyCR() {
 			return LocalSF{}, fmt.Errorf("provide both frequencies in Hz and both coding rates from 5 to 8")
 		}
+		if !want.validSpacing() {
+			return LocalSF{}, fmt.Errorf("receive and transmit frequencies must be equal or at least 125 kHz apart: the controller resets a closer transmit frequency at startup")
+		}
 		command = fmt.Sprintf("LOCALRADIO %s %d %d %d %d %d %d", station, want.RX, want.TX, want.RXFrequency, want.TXFrequency, want.RXCR, want.TXCR)
 	}
 	if current.matches(*want, profileRequested) {
@@ -167,6 +170,13 @@ func (p LocalSF) validFrequencyCR() bool {
 	return p.RXFrequency >= 137000000 && p.RXFrequency <= 1020000000 &&
 		p.TXFrequency >= 137000000 && p.TXFrequency <= 1020000000 &&
 		p.RXCR >= 5 && p.RXCR <= 8 && p.TXCR >= 5 && p.TXCR <= 8
+}
+
+// validSpacing mirrors the firmware's startup check, which replaces a transmit
+// frequency less than 125 kHz away from the receive frequency.
+func (p LocalSF) validSpacing() bool {
+	gap := p.TXFrequency - p.RXFrequency
+	return gap == 0 || gap >= 125000 || gap <= -125000
 }
 
 func (p LocalSF) matches(want LocalSF, profile bool) bool {

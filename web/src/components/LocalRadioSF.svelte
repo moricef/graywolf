@@ -19,6 +19,9 @@
     : {rx_sf:Number(rx), tx_sf:Number(tx)});
   const profileValid = $derived(!fullProfile ||
     [desired.rx_frequency_hz, desired.tx_frequency_hz].every(n => Number.isInteger(n) && n>=137000000 && n<=1020000000));
+  // The firmware resets a closer transmit frequency at startup.
+  const spacingValid = $derived(!fullProfile || desired.rx_frequency_hz === desired.tx_frequency_hz ||
+    Math.abs(desired.rx_frequency_hz-desired.tx_frequency_hz) >= 125000);
   const differs = (a,b) => !!a && !!b && Object.keys(settings(a)).some(key => a[key] !== b[key]);
   function settings(profile) {
     const {rx_sf, tx_sf, rx_frequency_hz, tx_frequency_hz, rx_cr, tx_cr} = profile;
@@ -96,10 +99,13 @@
       {/if}
     {/if}
   </div>
+  {#if profileValid && !spacingValid}
+    <p class="hint" role="status">Receive and transmit frequencies must be equal or at least 125 kHz apart. The controller resets a closer transmit frequency at startup.</p>
+  {/if}
   <div class="actions">
     <Button variant="secondary" disabled={!port || busy} onclick={() => exchange()}>Read radio</Button>
     {#if current}
-      <Button disabled={busy || !profileValid || !differs(desired,current)}
+      <Button disabled={busy || !profileValid || !spacingValid || !differs(desired,current)}
         onclick={() => exchange(desired)}>Save radio</Button>
       <Button variant="secondary" disabled={busy || !differs(initial,current)}
         onclick={() => exchange(settings(initial))}>Restore original settings</Button>

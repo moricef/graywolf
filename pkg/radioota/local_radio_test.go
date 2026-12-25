@@ -68,6 +68,22 @@ func TestLocalRadioProfileKeepsSeparateFrequencyAndCodingRate(t *testing.T) {
 	}
 }
 
+func TestLocalRadioRefusesFrequenciesTheFirmwareWouldReset(t *testing.T) {
+	for _, tx := range []int{433775001, 433899999, 433650001} {
+		p := &localProfileFake{fakeOTA: newFakeOTA(0x54474732)}
+		want := &LocalSF{RX: 12, TX: 12, RXFrequency: 433775000, TXFrequency: tx, RXCR: 5, TXCR: 5}
+		_, err := localSF(context.Background(), "test", "F4MLV-2", want, func(string) (otaPort, error) { return p, nil }, p.clock)
+		if err == nil || !strings.Contains(err.Error(), "125 kHz") || p.saved {
+			t.Fatalf("tx=%d saved=%t err=%v", tx, p.saved, err)
+		}
+	}
+	for _, tx := range []int{433775000, 433900000, 433650000} {
+		if !(LocalSF{RXFrequency: 433775000, TXFrequency: tx}).validSpacing() {
+			t.Fatalf("refused valid transmit frequency %d", tx)
+		}
+	}
+}
+
 func TestLocalSFWritesOnlyAfterMatchingStationAndReadsBack(t *testing.T) {
 	for _, name := range []string{"change", "wrong station", "wrong readback", "range", "read"} {
 		t.Run(name, func(t *testing.T) {
