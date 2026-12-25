@@ -100,7 +100,8 @@ func TestAlteredPatchesStayBounded(t *testing.T) {
 }
 
 // OTA_DELTA_FROM and OTA_DELTA_TO name two firmware files. With OTA_DETOOLS
-// naming a detools executable, its patch must be identical.
+// naming a detools executable, its patch must be identical. OTA_DELTA_OUT
+// keeps the packed patch, for the firmware's decoder test.
 func TestFirmwarePair(t *testing.T) {
 	a, b := os.Getenv("OTA_DELTA_FROM"), os.Getenv("OTA_DELTA_TO")
 	if a == "" || b == "" {
@@ -117,6 +118,11 @@ func TestFirmwarePair(t *testing.T) {
 	patch := roundTrip(t, from, to)
 	container, _ := Pack(patch)
 	t.Logf("image %d, patch %d, container %d", len(to), len(patch), len(container))
+	if out := os.Getenv("OTA_DELTA_OUT"); out != "" {
+		if err := os.WriteFile(out, container, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if tool := os.Getenv("OTA_DETOOLS"); tool != "" {
 		out := filepath.Join(t.TempDir(), "patch")
 		if msg, err := exec.Command(tool, "create_patch", "-c", "none", a, b, out).CombinedOutput(); err != nil {
