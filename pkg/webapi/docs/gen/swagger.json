@@ -5977,6 +5977,41 @@
                 }
             }
         },
+        "/messages/threads/{kind}/{key}/read": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "messages"
+                ],
+                "summary": "Mark all inbound messages in a conversation read",
+                "operationId": "markMessageThreadRead",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "dm or tactical",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Callsign or tactical name",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/messages/{id}": {
             "get": {
                 "security": [

@@ -47,6 +47,7 @@ func (s *Server) registerMessages(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/messages/{id}", s.deleteMessage)
 	mux.HandleFunc("DELETE /api/messages/threads/{kind}/{key}", s.deleteMessageThread)
 	mux.HandleFunc("POST /api/messages/{id}/read", s.markMessageRead)
+	mux.HandleFunc("POST /api/messages/threads/{kind}/{key}/read", s.markMessageThreadRead)
 	mux.HandleFunc("POST /api/messages/{id}/unread", s.markMessageUnread)
 	mux.HandleFunc("POST /api/messages/{id}/resend", s.resendMessage)
 }
@@ -408,6 +409,32 @@ func (s *Server) deleteMessageThread(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := svc.SoftDeleteThread(r.Context(), kind, key); err != nil {
 		s.internalError(w, r, "delete message thread", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// @Summary  Mark all inbound messages in a conversation read
+// @Tags     messages
+// @ID       markMessageThreadRead
+// @Param    kind path string true "dm or tactical"
+// @Param    key path string true "Callsign or tactical name"
+// @Success  204
+// @Security CookieAuth
+// @Router   /messages/threads/{kind}/{key}/read [post]
+func (s *Server) markMessageThreadRead(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.requireMessagesSvc(w)
+	if !ok {
+		return
+	}
+	kind := strings.ToLower(strings.TrimSpace(r.PathValue("kind")))
+	key := strings.ToUpper(strings.TrimSpace(r.PathValue("key")))
+	if (kind != messages.ThreadKindDM && kind != messages.ThreadKindTactical) || key == "" {
+		badRequest(w, "expected a dm or tactical conversation with a key")
+		return
+	}
+	if err := svc.MarkThreadRead(r.Context(), kind, key); err != nil {
+		s.internalError(w, r, "mark message thread read", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

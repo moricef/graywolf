@@ -34,6 +34,7 @@ type fakeMessagesSvc struct {
 	resendFn           func(ctx context.Context, id uint64) (messages.SendResult, error)
 	softDeleteFn       func(ctx context.Context, id uint64) error
 	softDeleteThreadFn func(ctx context.Context, kind, key string) (int, error)
+	markThreadReadFn   func(ctx context.Context, kind, key string) error
 	markReadFn         func(ctx context.Context, id uint64) error
 	markUnreadFn       func(ctx context.Context, id uint64) error
 	reloadTacticalFn   func(ctx context.Context) error
@@ -65,6 +66,12 @@ func (f *fakeMessagesSvc) SoftDeleteThread(ctx context.Context, kind, key string
 		return f.softDeleteThreadFn(ctx, kind, key)
 	}
 	return 0, nil
+}
+func (f *fakeMessagesSvc) MarkThreadRead(ctx context.Context, kind, key string) error {
+	if f.markThreadReadFn != nil {
+		return f.markThreadReadFn(ctx, kind, key)
+	}
+	return nil
 }
 func (f *fakeMessagesSvc) MarkRead(ctx context.Context, id uint64) error {
 	if f.markReadFn != nil {

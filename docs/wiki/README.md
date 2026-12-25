@@ -35,6 +35,11 @@ window keyed by sender, group and text, independent of path and RF/APRS-IS
 ingress (`pkg/messages/router.go`). Duplicate copies do not extend it. No
 individual ACK is sent; intentional identical repeats inside the window are
 also suppressed. Numbered messages retain the existing preflight deduplication.
+In Messages, **Mark read** clears unread messages for the open or selected
+conversations, including messages outside the displayed history. The
+thread-specific read endpoint updates unread inbound rows and preserves
+message contents and delivery status.
+
 Operator details: [`../handbook/messaging.html`](../handbook/messaging.html).
 
 The shared DM/tactical composer uses `web/src/lib/messageParts.js` for

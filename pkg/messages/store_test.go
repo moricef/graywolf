@@ -42,6 +42,43 @@ func seedMsg(direction, our, from, to, text, msgID string) *configstore.Message 
 // Insert round-trip — DM and tactical, thread_key + peer_call derivation.
 // -----------------------------------------------------------------------------
 
+func TestMarkThreadReadOnlyChangesLiveInboundRows(t *testing.T) {
+	ctx := context.Background()
+	store, _ := newTestStore(t)
+	type row struct {
+		msg        *configstore.Message
+		wantUnread bool
+	}
+	incoming := seedMsg("in", "F4MLV-2", "GENATX", "F4MLV-2", "message", "")
+	unrelated := seedMsg("in", "F4MLV-2", "BALEST", "F4MLV-2", "message", "")
+	outgoing := seedMsg("out", "F4MLV-2", "F4MLV-2", "GENATX", "message", "")
+	deleted := seedMsg("in", "F4MLV-2", "GENATX", "F4MLV-2", "removed", "")
+	rows := []row{{incoming, false}, {unrelated, true}, {outgoing, true}, {deleted, true}}
+	for _, r := range rows {
+		if err := store.Insert(ctx, r.msg); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.db.Model(r.msg).UpdateColumn("unread", true).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.db.Model(deleted).UpdateColumn("deleted_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkThreadRead(ctx, ThreadKindDM, "GENATX"); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		var got configstore.Message
+		if err := store.db.Unscoped().First(&got, r.msg.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got.Unread != r.wantUnread || got.Text != r.msg.Text || got.AckState != r.msg.AckState {
+			t.Errorf("message %d changed unexpectedly: unread=%t", got.ID, got.Unread)
+		}
+	}
+}
+
 func TestInsertDerivesThreadKeyAndPeerCall(t *testing.T) {
 	ctx := context.Background()
 	store, _ := newTestStore(t)

@@ -102,10 +102,12 @@ export function deleteMessageThread(kind, key) {
   return api.delete(`/messages/threads/${encodeURIComponent(kind)}/${encodeURIComponent(key)}`);
 }
 
-/**
- * POST /api/messages/{id}/read — 204.
- * @param {number} id
- */
+/** Mark unread inbound messages in one conversation as read. */
+export function markThreadRead(kind, key) {
+  return api.post(`/messages/threads/${encodeURIComponent(kind)}/${encodeURIComponent(key)}/read`);
+}
+
+/** Mark one message as read. */
 export function markRead(id) {
   return api.post(`/messages/${encodeURIComponent(id)}/read`);
 }

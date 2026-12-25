@@ -651,6 +651,10 @@ func (s *Service) SoftDeleteThread(ctx context.Context, kind, key string) (int, 
 	return len(ids), nil
 }
 
+func (s *Service) MarkThreadRead(ctx context.Context, kind, key string) error {
+	return s.cfg.Store.MarkThreadRead(ctx, kind, key)
+}
+
 // MarkRead / MarkUnread proxy to the store for REST handlers.
 func (s *Service) MarkRead(ctx context.Context, id uint64) error {
 	return s.cfg.Store.MarkRead(ctx, id)

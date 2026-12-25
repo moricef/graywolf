@@ -457,6 +457,14 @@ func (s *Store) UpdateRetrySchedule(ctx context.Context, id uint64, attempts int
 		}).Error
 }
 
+// MarkThreadRead clears unread inbound rows in one conversation, including
+// rows outside the visible history.
+func (s *Store) MarkThreadRead(ctx context.Context, kind, key string) error {
+	return s.db.WithContext(ctx).Model(&configstore.Message{}).
+		Where("thread_kind = ? AND thread_key = ? AND direction = ? AND unread = ? AND deleted_at IS NULL", kind, key, "in", true).
+		Update("unread", false).Error
+}
+
 // MarkRead clears Unread on the row.
 func (s *Store) MarkRead(ctx context.Context, id uint64) error {
 	return s.db.WithContext(ctx).Model(&configstore.Message{}).

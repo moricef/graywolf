@@ -35,7 +35,7 @@
   // up exactly on the row's vertical centerline.
   import { push } from 'svelte-spa-router';
   import { messages } from '../../lib/messagesStore.svelte.js';
-  import { deleteMessageThread, deleteTactical } from '../../api/messages.js';
+  import { deleteMessageThread, deleteTactical, markThreadRead } from '../../api/messages.js';
   import { refreshNow } from '../../lib/messagesTransport.js';
   import { toasts } from '../../lib/stores.js';
   import ConversationRow from './ConversationRow.svelte';
@@ -250,6 +250,22 @@
   });
   const canDelete = $derived(deleteTargets.length > 0);
 
+  let markingRead = $state(false);
+  const unreadTargets = $derived(deleteTargets.filter(({threadId}) => (messages.conversations.get(threadId)?.unreadCount || 0) > 0));
+
+  async function markConversationsRead() {
+    if (markingRead || deleting) return;
+    const targets = unreadTargets;
+    markingRead = true;
+    try {
+      const results = await Promise.allSettled(targets.map(({kind,key}) => markThreadRead(kind,key)));
+      for (const [i, result] of results.entries()) {
+        if (result.status === 'rejected') toasts.error(`Could not mark ${targets[i].key} as read`);
+      }
+      refreshNow();
+    } finally { markingRead = false; }
+  }
+
   function openDeleteConfirm() {
     if (!canDelete) return;
     confirmOpen = true;
@@ -359,7 +375,7 @@
         type="button"
         class="delete-pill"
         onclick={openDeleteConfirm}
-        disabled={!canDelete || deleting}
+        disabled={!canDelete || deleting || markingRead}
         aria-label={
           deleteTargets.length > 1
             ? `Delete ${deleteTargets.length} selected conversations`
@@ -387,6 +403,13 @@
         <Icon name="plus" size="sm" />
       </button>
     </div>
+    {#if unreadTargets.length > 0}
+      <div class="read-actions">
+        <button type="button" class="pill read-pill" disabled={markingRead || deleting}
+          aria-label="Mark all messages in the open or selected conversations as read"
+          onclick={markConversationsRead}>Mark read</button>
+      </div>
+    {/if}
   </header>
 
   <div class="rows" role="group" aria-label="Thread list">
@@ -592,6 +615,8 @@
      as the filter pills next to it; always visible per UX direction so
      the affordance never disappears. Disabled when nothing is targetable
      (no selection AND no open thread). */
+  .read-actions { display: flex; justify-content: flex-end; padding: 2px 0 6px; }
+  .read-pill:disabled { opacity: 0.4; cursor: not-allowed; }
   .delete-pill {
     font-family: var(--font-mono);
     font-size: 11px;

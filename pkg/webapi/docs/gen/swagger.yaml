@@ -7888,6 +7888,28 @@ paths:
       summary: Delete message thread
       tags:
         - messages
+  /messages/threads/{kind}/{key}/read:
+    post:
+      operationId: markMessageThreadRead
+      parameters:
+        - description: dm or tactical
+          in: path
+          name: kind
+          required: true
+          type: string
+        - description: Callsign or tactical name
+          in: path
+          name: key
+          required: true
+          type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+        - CookieAuth: []
+      summary: Mark all inbound messages in a conversation read
+      tags:
+        - messages
   /otp-credentials:
     get:
       operationId: listOTPCredentials

@@ -71,6 +71,7 @@ func TestAuthGate_EveryRoute(t *testing.T) {
 		{http.MethodDelete, "/api/beacons/1", ""},
 		{http.MethodPost, "/api/beacons/1/send", ""},
 		{http.MethodPost, "/api/tnc2/tx", `{}`},
+		{http.MethodPost, "/api/messages/threads/dm/GENATX/read", ""},
 		{http.MethodGet, "/api/tnc2/config", ""},
 		{http.MethodPut, "/api/tnc2/config", `{}`},
 		{http.MethodPost, "/api/tnc2/local-radio", `{}`},
