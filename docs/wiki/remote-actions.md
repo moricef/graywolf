@@ -313,8 +313,8 @@ authenticated WINDOW_FINISH from the target before activation.
 **Operator-signed manifest** (`pkg/radioota/manifest.go`). With an OTA
 signing key in `radio-ota/ota-signing-key.json` (0600), every attempt sends a
 168-byte Ed25519 manifest (op 43) before each WINDOW_START, link recoveries
-included: format, key id, board, final image size and SHA-256, base SHA-256
-(zero; delta packages are refused), issue time, version (at most 24 ASCII
+included: format, package type (0 complete image, 1 delta), key id, board,
+final image size and SHA-256, base SHA-256 (zero for a complete image), issue time, version (at most 24 ASCII
 characters, refused rather than cut) and the signature of
 `LORA-APRS-OTA-MANIFEST-v1` followed by bytes 0-103. Before signing, the image
 must carry exactly one `LORA-APRS-OTA-BOARD:` marker naming the selected board
@@ -324,7 +324,7 @@ for the same board, image, version and key is reused byte for byte from
 station kept. A station signals support in GET_STATUS (offset and written both
 0x534D4601); older firmware receives the image unsigned and the job records
 `manifest_unsupported`. Option `unsigned` sends no manifest. Station refusals
-6-11 (signature, key, required, mismatch, unsupported, board) reach the job
+6-12 (signature, key, required, mismatch, unsupported, board, wrong base) reach the job
 error as text. The key is created, exported (the only backup of its secret),
 restored and removed from the OTA window; an existing key is never replaced.
 Stations hold two public keys and the `required` policy in NVS, set only from
@@ -332,13 +332,11 @@ their WebUI or USB console (`OTASIGNKEY`, `OTASIGNREQUIRE`, `OTASIGN?`).
 
 **Signed delta base check** (`checkDeltaManifest` in `manifest.go`,
 `checkRunningBase` in `native.go`). Package type 1 carries the base image
-SHA-256 at bytes 44-75. It is accepted by `/preflight` only, as the
-`delta_manifest` query parameter: `Service.Start` verifies the operator
-signature and the candidate before opening USB, then the engine compares the
-base with the running SHA-256 of the authenticated HELLO. A mismatch fails the
-preparation and still releases the sessions. The manifest is never sent to the
-station, and patch transfer does not exist. The radio check is
-`tools/lora_ota/delta_base_bench` in the iGate repository.
+SHA-256 at bytes 44-75. `/preflight` takes it as the `delta_manifest` query
+parameter: `Service.Start` verifies the operator signature and the candidate
+before opening USB, then the engine compares the base with the running SHA-256
+of the authenticated HELLO. A mismatch fails the preparation and still releases
+the sessions; the check sends neither manifest nor patch.
 
 **Delta patch creation** (`pkg/otadelta`, `pkg/radioota/delta.go`). `Create`
 is a Go port of detools' bsdiff; its output must stay byte-identical to
@@ -351,6 +349,18 @@ earlier transfer's `firmware.bin`, rebuilds the image from the packed bytes as
 a check, then keeps the patch and its signed manifest in `radio-ota/deltas/`.
 An unknown base answers 409; `/delta-base` uploads it. Room: 0x38000 on TTGO
 (partition `delta0` of table P2), one depot slot (0x1E0000) on 8 MB boards.
+
+**Delta patch transfer** (`update`, `applyPatch` in `native.go`). Starting with
+`delta_base` sends the patch already created for that base instead of the
+image; `delta_slot` (1 or 2, default 1) is the depot slot that holds it, and a
+TTGO only has slot 1. The engine checks the running base, reads the room of the
+station (op 44), selects the slot (op 41), sends the signed manifest, then the
+patch as a windowed transfer that resumes like an image. Op 45 starts the
+reconstruction and is polled every 2 s, for at most 10 min; the station keeps
+answering by radio. Activation, confirmation and rollback are then those of a
+complete image. Status 5 or 9 at WINDOW_START means that the slot holds another
+transfer: the job error names `replace_existing` as the way out. After a lost
+link the slot is selected again before resuming. Requires firmware OTA2.6.
 
 Options `replace_existing`, `require_offline`, `exercise_confirm_timeout` are
 per-attempt and default false; `expected_version` is required. Replacement
