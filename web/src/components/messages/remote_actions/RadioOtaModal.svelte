@@ -16,6 +16,8 @@
   let err = $state(''), busy = $state(false), ready = $state(false), engineError = $state('');
   let pendingAction = $state('');
   let delta = $state(null), deltaBase = $state(null);
+  // Bound, not derived: a one-way open attribute closes the panel at each status poll.
+  let deltaOpen = $state(false);
   let showRouteKey = $state(false), routeKeyNotice = $state('');
   let controller = $state(''), signedTarget = $state(''), imageDetails = $state(null);
   let options = $state({expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false});
@@ -73,7 +75,7 @@
     refreshing = false; refreshSequence = 0; appliedRefresh = 0;
     untrack(() => {
       showRouteKey = false; routeKeyNotice = '';
-      loaded = false; cfg = null; job = null; firmware = null; delta = null; deltaBase = null; imageDetails = null; err = '';
+      loaded = false; cfg = null; job = null; firmware = null; delta = null; deltaBase = null; deltaOpen = false; imageDetails = null; err = '';
       busy = false; pendingAction = ''; ready = false; engineError = '';
       options = {expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false};
       signingNotice = '';
@@ -190,7 +192,7 @@
     const destination = target, requestGeneration = generation, file = firmware;
     try {
       const result = await createOtaDelta(base, options, file, deltaBase, sessionController?.signal);
-      if (isCurrent(destination, requestGeneration) && firmware === file) delta = result;
+      if (isCurrent(destination, requestGeneration) && firmware === file) { delta = result; deltaBase = null; }
     }
     catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
     finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
@@ -418,7 +420,7 @@
               <label><input type="checkbox" bind:checked={options.unsigned} /> Send unsigned (image built before signed manifests)</label>
               <details class="help"><summary>?</summary><p>Graywolf signs every image with key {signing.key_id} unless this is ticked. A station that requires signatures refuses an unsigned image; older firmware ignores the signature.</p></details>
             {/if}
-            <details class="help" open={!!delta}>
+            <details class="help" bind:open={deltaOpen}>
               <summary>Delta update: create the patch (optional)</summary>
               <p>Graywolf compares the firmware selected above with the one {target} runs, then creates and signs the patch. Nothing is transmitted. Check preparation then compares the signed base with the running image. Patch transfer is not available yet: Update firmware sends the complete image.</p>
               {#if delta}
