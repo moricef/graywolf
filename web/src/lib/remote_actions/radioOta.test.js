@@ -200,3 +200,12 @@ test('delta creation uploads the base first and explains the size verdict', asyn
   assert.match(deltaText({...d, needs_p2:false}), /depot slot/);
   assert.match(deltaText({...d, fits:false}), /send the complete image/);
 });
+
+test('patch creation names what is missing', async () => {
+  const {deltaBlocker} = await import('./radioOta.js');
+  const ready = {firmware:{}, imageDetails:{}, version:'new', versionTooLong:false, signingKey:true, unsigned:false};
+  assert.equal(deltaBlocker(ready), '');
+  for (const [change, text] of [[{firmware:null}, /select the new firmware/], [{imageDetails:null}, /not been read/], [{version:' '}, /expected firmware version/],
+    [{versionTooLong:true}, /too long/], [{signingKey:false}, /signing key/], [{unsigned:true}, /Untick/]])
+    assert.match(deltaBlocker({...ready, ...change}), text);
+});

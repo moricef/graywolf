@@ -3,7 +3,7 @@
   import { untrack, tick } from 'svelte';
   import { rememberOtaDraft, otaDraft, discardOtaDraft, frequencyHz } from '../../../lib/remote_actions/radioOtaDrafts.js';
   import { Button, Input, Modal, Icon } from '@chrissnell/chonky-ui';
-  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, createOtaDelta, deltaManifestBytes, deltaText, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
+  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, createOtaDelta, deltaManifestBytes, deltaText, deltaBlocker, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
   let { open = $bindable(false), target, credential } = $props();
   // A prop getter can depend on the whole parent conversation object. Buffer
   // primitive identity/open values so replacing that object for an incoming
@@ -23,6 +23,7 @@
   let signing = $state(null), signingId = $state('1'), signingNotice = $state(''), keyImport = $state(null);
   const signs = $derived(!!signing?.present && !options.unsigned);
   const deltaConflict = $derived(!!delta && (!signs || !!Number(options.depot_slot) || !!options.serve_from?.trim()));
+  const deltaMissing = $derived(deltaBlocker({firmware, imageDetails, version:options.expected_version, versionTooLong, signingKey:!!signing?.present, unsigned:options.unsigned}));
   const versionTooLong = $derived(signs && options.expected_version.trim().length > manifestVersionMax);
   let frequencies = $state({normal:'',transfer:'',target_normal:''});
   let generation = 0;
@@ -183,7 +184,7 @@
     finally{if (isCurrent(destination, requestGeneration)) { busy=false; pendingAction=''; }}
   }
   async function createDelta() {
-    if (busy || running || !signs || !firmware || !imageDetails || !options.expected_version.trim() || versionTooLong) return;
+    if (busy || running || deltaMissing) return;
     busy = true; err = '';
     pendingAction = 'Creating the patch in Graywolf…';
     const destination = target, requestGeneration = generation, file = firmware;
@@ -425,10 +426,10 @@
                 <p class="hash">Base SHA-256: {delta.base_sha256}</p>
                 <Button variant="secondary" size="sm" disabled={busy || running} onclick={() => delta=null}>Discard this patch</Button>
               {:else}
-                <label for="ota-delta-base">Firmware {target} runs now (only if Graywolf did not send it)</label>
+                <label for="ota-delta-base">Current firmware of {target}: leave empty if Graywolf sent it</label>
                 <input id="ota-delta-base" type="file" disabled={busy || running} onchange={(e) => deltaBase=e.currentTarget.files?.[0] ?? null} />
-                <Button variant="secondary" size="sm" disabled={busy || running || !signs || !firmware || !imageDetails || !options.expected_version.trim() || versionTooLong} onclick={createDelta}>Create patch</Button>
-                {#if !signs}<p>Requires the operator signing key.</p>{/if}
+                <Button variant="secondary" size="sm" disabled={busy || running || !!deltaMissing} onclick={createDelta}>Create patch</Button>
+                {#if deltaMissing}<p role="status">{deltaMissing}</p>{/if}
               {/if}
               {#if deltaConflict}<p role="alert">Use the operator signing key, select the target application and leave Served by empty.</p>{/if}
             </details>

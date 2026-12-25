@@ -118,6 +118,17 @@ export async function createOtaDelta(base, options, firmware, baseFile = null, s
   return otaRequest(`${base}/delta?${params}`, {method:'POST', body:firmware, binary:true, signal});
 }
 
+// Why a patch cannot be created yet, or '' when it can.
+export function deltaBlocker({firmware, imageDetails, version, versionTooLong, signingKey, unsigned}) {
+  if (!firmware) return 'First select the new firmware in the firmware file field at the top of this window.';
+  if (!imageDetails) return 'The selected firmware file has not been read, or is not a valid image.';
+  if (!version?.trim()) return 'First enter the expected firmware version above.';
+  if (versionTooLong) return 'The expected version is too long to be signed.';
+  if (!signingKey) return 'Requires the operator signing key: create or restore it above.';
+  if (unsigned) return 'Untick Send unsigned: a patch must be signed.';
+  return '';
+}
+
 export function deltaText(delta) {
   const size = `Patch: ${delta.patch_size} bytes, ${Math.round(100 * delta.patch_size / delta.image_size)}% of the ${delta.image_size}-byte image.`;
   if (!delta.fits) return `${size} It does not fit in the ${delta.room} bytes this board reserves: send the complete image.`;
