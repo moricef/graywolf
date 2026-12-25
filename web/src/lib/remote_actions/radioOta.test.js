@@ -175,3 +175,28 @@ test('signed manifest options and status text', () => {
   assert.match(manifestText({signed_key_id:3, manifest_unsupported:true}), /predates signed manifests/);
   assert.equal(manifestText({}), 'Unsigned image');
 });
+
+test('delta creation uploads the base first and explains the size verdict', async () => {
+  const {createOtaDelta, deltaManifestBytes, deltaText} = await import('./radioOta.js');
+  const original = globalThis.fetch, calls = [];
+  globalThis.fetch = async (url, {method, body}) => {
+    calls.push([method, url, body]);
+    return {ok:true, status:200, json: async () => url.endsWith('/delta-base') ? {base_sha256:'ab'} : {fits:true}};
+  };
+  try {
+    const opts = {expected_version:' new '};
+    await createOtaDelta('/radio-ota/DEMO', opts, 'image');
+    await createOtaDelta('/radio-ota/DEMO', opts, 'image', 'base');
+  } finally { globalThis.fetch = original; }
+  assert.deepEqual(calls, [
+    ['POST', '/api/radio-ota/DEMO/delta?expected_version=new', 'image'],
+    ['POST', '/api/radio-ota/DEMO/delta-base', 'base'],
+    ['POST', '/api/radio-ota/DEMO/delta?expected_version=new&base_sha256=ab', 'image'],
+  ]);
+  const raw = Uint8Array.from({length:168}, (_, i) => (i * 31) & 255);
+  assert.deepEqual(new Uint8Array(deltaManifestBytes(Buffer.from(raw).toString('base64url'))), raw);
+  const d = {patch_size:200, image_size:1000, room:300, fits:true, needs_p2:true};
+  assert.match(deltaText(d), /20%.*table P2/);
+  assert.match(deltaText({...d, needs_p2:false}), /depot slot/);
+  assert.match(deltaText({...d, fits:false}), /send the complete image/);
+});

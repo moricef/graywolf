@@ -489,3 +489,42 @@ func TestRadioOTAPreflightAndRouteReservations(t *testing.T) {
 		t.Fatal("relay credential removed during check", blocked.Code)
 	}
 }
+
+func TestRadioOTADeltaCreation(t *testing.T) {
+	srv, mux := newRemoteCommandTestServer(t, nil)
+	created := createTestCommandCredential(t, mux)
+	srv.otaInit.Do(func() {
+		srv.radioOTA = radioota.New(t.TempDir(), func([]string, io.Writer) error { t.Error("radio engine started"); return nil })
+	})
+	path := "/api/radio-ota/" + created.TargetCall
+	if rec := requestJSON(t, mux, "PUT", path+"/settings", otaTestConfig()); rec.Code != 200 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if _, err := srv.ota().GenerateSigningKey(1); err != nil {
+		t.Fatal(err)
+	}
+	post := func(url string, body []byte) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("POST", path+url, bytes.NewReader(body)))
+		return rec
+	}
+	base := otaTestImage()
+	image := append([]byte{}, base...)
+	copy(image[256:], "LORA-APRS-OTA-BOARD:TGG2")
+	if rec := post("/delta?expected_version=new", image); rec.Code != 409 {
+		t.Fatal("unknown base", rec.Code, rec.Body.String())
+	}
+	rec := post("/delta-base", base)
+	var added map[string]string
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &added) != nil {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	rec = post("/delta?expected_version=new&base_sha256="+added["base_sha256"], image)
+	var d radioota.DeltaPackage
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &d) != nil || !d.Fits || len(d.Manifest) != 224 {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if rec = post("/delta?expected_version=&base_sha256="+added["base_sha256"], image); rec.Code != 400 {
+		t.Fatal("missing version", rec.Code)
+	}
+}

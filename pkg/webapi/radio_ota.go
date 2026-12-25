@@ -147,6 +147,8 @@ func (s *Server) registerRadioOTA(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/radio-ota/{target}/settings", s.saveRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/firmware", s.startRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/preflight", s.preflightRadioOTA)
+	mux.HandleFunc("POST /api/radio-ota/{target}/delta-base", s.addRadioOTADeltaBase)
+	mux.HandleFunc("POST /api/radio-ota/{target}/delta", s.createRadioOTADelta)
 	mux.HandleFunc("POST /api/radio-ota/{target}/pause", s.pauseRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/restart-server", s.restartRadioOTAServer)
 	mux.HandleFunc("POST /api/radio-ota/{target}/route-key/reveal", s.revealRadioOTARouteKey)
@@ -601,6 +603,72 @@ func (s *Server) restartRadioOTAServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.ota().Status(target))
+}
+
+// @Summary Keep a firmware file as the base of a delta update
+// @Tags radio-ota
+// @ID addRadioOTADeltaBase
+// @Accept application/octet-stream
+// @Produce json
+// @Param target path string true "Station RF identity"
+// @Param firmware body string true "Application image the station runs"
+// @Success 200 {object} map[string]string
+// @Failure 400 {object} webtypes.ErrorResponse
+// @Security CookieAuth
+// @Router /radio-ota/{target}/delta-base [post]
+func (s *Server) addRadioOTADeltaBase(w http.ResponseWriter, r *http.Request) {
+	target, ok := s.otaTarget(w, r)
+	if !ok {
+		return
+	}
+	base, err := io.ReadAll(http.MaxBytesReader(w, r.Body, radioota.MaxImage))
+	if err != nil {
+		badRequest(w, "firmware exceeds the application slot size")
+		return
+	}
+	sum, err := s.ota().AddDeltaBase(target, base)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"base_sha256": sum})
+}
+
+// @Summary Create and sign the delta patch to a firmware image; nothing is transmitted
+// @Tags radio-ota
+// @ID createRadioOTADelta
+// @Accept application/octet-stream
+// @Produce json
+// @Param target path string true "Station RF identity"
+// @Param expected_version query string true "Version of the final image"
+// @Param base_sha256 query string false "Base image; default: the image reported by the station in its last attempt"
+// @Param firmware body string true "Final ESP32 application image"
+// @Success 200 {object} radioota.DeltaPackage
+// @Failure 400 {object} webtypes.ErrorResponse
+// @Failure 409 {object} webtypes.ErrorResponse "Graywolf does not hold the base image"
+// @Security CookieAuth
+// @Router /radio-ota/{target}/delta [post]
+func (s *Server) createRadioOTADelta(w http.ResponseWriter, r *http.Request) {
+	target, ok := s.otaTarget(w, r)
+	if !ok {
+		return
+	}
+	image, err := io.ReadAll(http.MaxBytesReader(w, r.Body, radioota.MaxImage))
+	if err != nil {
+		badRequest(w, "firmware exceeds the application slot size")
+		return
+	}
+	q := r.URL.Query()
+	pkg, err := s.ota().CreateDelta(target, q.Get("base_sha256"), strings.TrimSpace(q.Get("expected_version")), image)
+	if errors.Is(err, radioota.ErrUnknownBase) {
+		conflict(w, err.Error())
+		return
+	}
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, pkg)
 }
 
 // revealRadioOTARouteKey returns the saved route key for provisioning a board.

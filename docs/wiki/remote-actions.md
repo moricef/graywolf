@@ -340,6 +340,18 @@ preparation and still releases the sessions. The manifest is never sent to the
 station, and patch transfer does not exist. The radio check is
 `tools/lora_ota/delta_base_bench` in the iGate repository.
 
+**Delta patch creation** (`pkg/otadelta`, `pkg/radioota/delta.go`). `Create`
+is a Go port of detools' bsdiff; its output must stay byte-identical to
+`detools create_patch -c none` (vectors in `testdata/`, real firmware through
+`OTA_DELTA_FROM`, `OTA_DELTA_TO` and `OTA_DETOOLS`). `Pack` cuts the patch into
+the 4096-byte deflate pages the station already decodes. `POST
+/api/radio-ota/{target}/delta` takes the final image, finds the base by SHA-256
+(default: the last authenticated running image) in `radio-ota/bases/` or in an
+earlier transfer's `firmware.bin`, rebuilds the image from the packed bytes as
+a check, then keeps the patch and its signed manifest in `radio-ota/deltas/`.
+An unknown base answers 409; `/delta-base` uploads it. Room: 0x38000 on TTGO
+(partition `delta0` of table P2), one depot slot (0x1E0000) on 8 MB boards.
+
 Options `replace_existing`, `require_offline`, `exercise_confirm_timeout` are
 per-attempt and default false; `expected_version` is required. Replacement
 explicitly destroys the inactive candidate checkpoint. Normal mode confirms

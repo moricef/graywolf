@@ -103,6 +103,27 @@ export function otaSpreadingFactors(board,profile,separateTarget=false) {
   return ttgoTarget ? [7,8,9,10,11,12] : [5,6,7,8,9,10,11,12];
 }
 
+export function deltaManifestBytes(text) {
+  return Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0)).buffer;
+}
+
+// Creates and signs the patch in Graywolf; nothing is transmitted. baseFile is
+// needed only when Graywolf does not hold the firmware the station runs.
+export async function createOtaDelta(base, options, firmware, baseFile = null, signal) {
+  const params = new URLSearchParams({expected_version: options.expected_version.trim()});
+  if (baseFile) {
+    const added = await otaRequest(`${base}/delta-base`, {method:'POST', body:baseFile, binary:true, signal});
+    params.set('base_sha256', added.base_sha256);
+  }
+  return otaRequest(`${base}/delta?${params}`, {method:'POST', body:firmware, binary:true, signal});
+}
+
+export function deltaText(delta) {
+  const size = `Patch: ${delta.patch_size} bytes, ${Math.round(100 * delta.patch_size / delta.image_size)}% of the ${delta.image_size}-byte image.`;
+  if (!delta.fits) return `${size} It does not fit in the ${delta.room} bytes this board reserves: send the complete image.`;
+  return `${size} It fits in the ${delta.room} bytes this board ${delta.needs_p2 ? 'reserves with partition table P2' : 'has in one image depot slot'}.`;
+}
+
 export function otaPreflightPath(base,options,delta=null){
  const params=new URLSearchParams({expected_version:options.expected_version.trim()});
  if(delta!==null){

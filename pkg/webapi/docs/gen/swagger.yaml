@@ -2891,6 +2891,25 @@ definitions:
       version:
         type: string
     type: object
+  radioota.DeltaPackage:
+    properties:
+      base_sha256:
+        type: string
+      fits:
+        type: boolean
+      image_size:
+        type: integer
+      manifest:
+        type: string
+      needs_p2:
+        type: boolean
+      patch_size:
+        type: integer
+      room:
+        type: integer
+      sha256:
+        type: string
+    type: object
   radioota.DepotInventory:
     properties:
       available:
@@ -8654,6 +8673,87 @@ paths:
       security:
         - CookieAuth: []
       summary: Get radio OTA station settings and progress
+      tags:
+        - radio-ota
+  /radio-ota/{target}/delta:
+    post:
+      consumes:
+        - application/octet-stream
+      operationId: createRadioOTADelta
+      parameters:
+        - description: Station RF identity
+          in: path
+          name: target
+          required: true
+          type: string
+        - description: Version of the final image
+          in: query
+          name: expected_version
+          required: true
+          type: string
+        - description: 'Base image; default: the image reported by the station in its last attempt'
+          in: query
+          name: base_sha256
+          type: string
+        - description: Final ESP32 application image
+          in: body
+          name: firmware
+          required: true
+          schema:
+            type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.DeltaPackage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "409":
+          description: Graywolf does not hold the base image
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Create and sign the delta patch to a firmware image; nothing is transmitted
+      tags:
+        - radio-ota
+  /radio-ota/{target}/delta-base:
+    post:
+      consumes:
+        - application/octet-stream
+      operationId: addRadioOTADeltaBase
+      parameters:
+        - description: Station RF identity
+          in: path
+          name: target
+          required: true
+          type: string
+        - description: Application image the station runs
+          in: body
+          name: firmware
+          required: true
+          schema:
+            type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Keep a firmware file as the base of a delta update
       tags:
         - radio-ota
   /radio-ota/{target}/firmware:

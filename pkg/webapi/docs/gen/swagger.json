@@ -7523,6 +7523,132 @@
                 }
             }
         },
+        "/radio-ota/{target}/delta": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Create and sign the delta patch to a firmware image; nothing is transmitted",
+                "operationId": "createRadioOTADelta",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Station RF identity",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version of the final image",
+                        "name": "expected_version",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base image; default: the image reported by the station in its last attempt",
+                        "name": "base_sha256",
+                        "in": "query"
+                    },
+                    {
+                        "description": "Final ESP32 application image",
+                        "name": "firmware",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.DeltaPackage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Graywolf does not hold the base image",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota/{target}/delta-base": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Keep a firmware file as the base of a delta update",
+                "operationId": "addRadioOTADeltaBase",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Station RF identity",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Application image the station runs",
+                        "name": "firmware",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/radio-ota/{target}/firmware": {
             "post": {
                 "security": [
@@ -13169,6 +13295,35 @@
                     "type": "integer"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "radioota.DeltaPackage": {
+            "type": "object",
+            "properties": {
+                "base_sha256": {
+                    "type": "string"
+                },
+                "fits": {
+                    "type": "boolean"
+                },
+                "image_size": {
+                    "type": "integer"
+                },
+                "manifest": {
+                    "type": "string"
+                },
+                "needs_p2": {
+                    "type": "boolean"
+                },
+                "patch_size": {
+                    "type": "integer"
+                },
+                "room": {
+                    "type": "integer"
+                },
+                "sha256": {
                     "type": "string"
                 }
             }

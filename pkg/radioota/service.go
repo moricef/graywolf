@@ -281,6 +281,7 @@ type Job struct {
 }
 type Service struct {
 	mu         sync.Mutex
+	deltaMu    sync.Mutex // one patch at a time: creation is CPU and memory heavy
 	root       string
 	runner     Runner
 	signer     CommandSigner

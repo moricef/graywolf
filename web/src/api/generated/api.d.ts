@@ -1792,6 +1792,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/radio-ota/{target}/delta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create and sign the delta patch to a firmware image; nothing is transmitted */
+        post: operations["createRadioOTADelta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio-ota/{target}/delta-base": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep a firmware file as the base of a delta update */
+        post: operations["addRadioOTADeltaBase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/radio-ota/{target}/firmware": {
         parameters: {
             query?: never;
@@ -4100,6 +4134,16 @@ export interface components {
             pending?: boolean;
             running?: number;
             version?: string;
+        };
+        "radioota.DeltaPackage": {
+            base_sha256?: string;
+            fits?: boolean;
+            image_size?: number;
+            manifest?: string;
+            needs_p2?: boolean;
+            patch_size?: number;
+            room?: number;
+            sha256?: string;
         };
         "radioota.DepotInventory": {
             available?: boolean;
@@ -11301,6 +11345,96 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    createRadioOTADelta: {
+        parameters: {
+            query: {
+                /** @description Version of the final image */
+                expected_version: string;
+                /** @description Base image; default: the image reported by the station in its last attempt */
+                base_sha256?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Station RF identity */
+                target: string;
+            };
+            cookie?: never;
+        };
+        /** @description Final ESP32 application image */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.DeltaPackage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+            /** @description Graywolf does not hold the base image */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    addRadioOTADeltaBase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Station RF identity */
+                target: string;
+            };
+            cookie?: never;
+        };
+        /** @description Application image the station runs */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
                 };
             };
         };
