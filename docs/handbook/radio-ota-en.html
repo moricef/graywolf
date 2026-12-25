@@ -136,14 +136,18 @@
 <tr><td>built for another board</td><td>Image for another board model.</td></tr>
 <tr><td>cannot read its signing settings</td><td>The station’s signing settings are unreadable: no radio installation is possible. Install the key or the policy again on its WebUI.</td></tr>
 </table>
-<h3>Creating a delta patch</h3>
-<p>This step only prepares the patch: Graywolf cannot send it yet, and <b>Update firmware</b> still sends the complete image. It needs the operator signing key.</p>
+<h3>Updating with a delta patch</h3>
+<p>Graywolf sends only the differences between the firmware the station runs and the new one. The station rebuilds the complete image, checks its signed SHA-256, then activates it with the same rollback as a complete image. This needs the operator signing key and, on the station, firmware able to apply patches. The published OTA2.4 is not: the first update to such firmware uses the complete image.</p>
 <ol>
-<li>Select the new firmware and its expected version, then open <b>Delta update: create the patch</b>.</li>
+<li>Select the new firmware and its expected version, then open <b>Delta update: send a patch</b>.</li>
 <li>Click <b>Create patch</b>. Graywolf uses the image the station reported in its last attempt and finds it among the files it already sent. If it does not have that image, select the file of the firmware the station runs.</li>
 <li>Graywolf shows the size of the patch and whether it fits: 229,376 bytes on a TTGO with partition table P2, one image depot slot (1,966,080 bytes) on an 8 MB board. If it does not fit, use the complete image.</li>
 <li><b>Check preparation</b> compares the signed base with the image the station runs, without sending firmware.</li>
+<li>On an 8 MB board, choose the depot slot that keeps the patch. If it holds an image, tick <b>Discard the previous inactive candidate</b>: the patch replaces it.</li>
+<li>Click <b>Install patch</b>. Progress counts the bytes of the patch; the station then rebuilds the image in about 30 seconds.</li>
 </ol>
+<p>After an interruption, create the same patch again and restart: the transfer resumes at the last saved page. An interrupted reconstruction starts again from the patch already received.</p>
+<p>Bench tests of 25 December 2026: one Heltec V3.2 directly, one TTGO with table P2 through a relay. Altered patch refused, relay and station restarts, rollback, reactivation and confirmation. The QRP Labs board is not tested.</p>
 <h3>Replacing the key</h3>
 <p>A station holds two keys. Install the new public key as <b>Key 2</b> on every station, replace the key in Graywolf (export the old one, remove it, create or restore the new one), then remove the old one from <b>Key 1</b>. USB, Web Flasher and ElegantOTA updates do not go through the signature.</p>
 <p>Bench tests of 14 and 15 December 2026 (two TTGO, one Heltec V3.2): refusals checked by the station, key removed at resume, activation and reactivation, unreadable settings, and a signed update served from a depot with rollback, reactivation and confirmation. No field validation.</p>

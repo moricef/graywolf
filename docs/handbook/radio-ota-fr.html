@@ -136,14 +136,18 @@
 <tr><td>built for another board</td><td>Image d’un autre modèle de carte.</td></tr>
 <tr><td>cannot read its signing settings</td><td>Réglages de signature illisibles sur la station : aucune installation radio possible. Réinstaller la clé ou la politique sur sa WebUI.</td></tr>
 </table>
-<h3>Créer un correctif différentiel</h3>
-<p>Cette étape prépare seulement le correctif : Graywolf ne sait pas encore l’envoyer, et <b>Update firmware</b> envoie toujours l’image complète. Elle demande la clé de signature de l’opérateur.</p>
+<h3>Mettre à jour avec un correctif différentiel</h3>
+<p>Graywolf envoie seulement les différences entre le firmware que la station exécute et le nouveau. La station reconstruit l’image complète, contrôle son SHA-256 signé, puis l’active avec le même retour arrière qu’une image complète. Il faut la clé de signature de l’opérateur et, sur la station, un firmware qui sait appliquer les correctifs. L’OTA2.4 publiée ne le sait pas : la première mise à jour vers un tel firmware se fait avec l’image complète.</p>
 <ol>
-<li>Choisir le nouveau firmware et sa version attendue, puis ouvrir <b>Delta update: create the patch</b>.</li>
+<li>Choisir le nouveau firmware et sa version attendue, puis ouvrir <b>Delta update: send a patch</b>.</li>
 <li>Cliquer sur <b>Create patch</b>. Graywolf part de l’image que la station a annoncée lors de sa dernière tentative et la retrouve parmi les fichiers déjà envoyés. S’il ne l’a pas, choisir le fichier du firmware que la station exécute.</li>
 <li>Graywolf affiche la taille du correctif et indique s’il tient : 229 376 octets sur une TTGO avec la table de partitions P2, un emplacement du dépôt d’images (1 966 080 octets) sur une carte de 8 Mo. S’il ne tient pas, utiliser l’image complète.</li>
 <li><b>Check preparation</b> compare la base signée à l’image que la station exécute, sans envoyer de firmware.</li>
+<li>Sur une carte de 8 Mo, choisir l’emplacement du dépôt qui garde le correctif. S’il contient une image, cocher <b>Discard the previous inactive candidate</b> : le correctif la remplace.</li>
+<li>Cliquer sur <b>Install patch</b>. La progression compte les octets du correctif ; la station reconstruit ensuite l’image en environ 30 secondes.</li>
 </ol>
+<p>Après une interruption, recréer le même correctif et relancer : le transfert reprend à la dernière page enregistrée. Une reconstruction interrompue recommence depuis le correctif déjà reçu.</p>
+<p>Essais sur banc du 25 décembre 2026 : une Heltec V3.2 en direct, une TTGO avec la table P2 à travers un relais. Correctif modifié refusé, redémarrage du relais et de la station, retour arrière, réactivation et confirmation. La QRP Labs n’est pas essayée.</p>
 <h3>Remplacer la clé</h3>
 <p>Une station garde deux clés. Installer la nouvelle clé publique en <b>Key 2</b> sur toutes les stations, remplacer la clé dans Graywolf (exporter l’ancienne, la supprimer, créer ou restaurer la nouvelle), puis retirer l’ancienne de <b>Key 1</b>. Une mise à jour d’USB, du Web Flasher ou d’ElegantOTA ne passe pas par la signature.</p>
 <p>Essais sur banc des 14 et 15 décembre 2026 (deux TTGO, une Heltec V3.2) : refus vérifiés par la station, clé retirée à la reprise, à l’activation et à la réactivation, réglages illisibles, et mise à jour signée servie depuis un dépôt, avec rollback, réactivation et confirmation. Pas de validation terrain.</p>

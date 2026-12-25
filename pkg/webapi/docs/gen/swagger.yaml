@@ -2971,6 +2971,9 @@ definitions:
         type: boolean
       options:
         $ref: '#/definitions/radioota.Options'
+      patch_size:
+        description: 'PatchSize: a patch was sent instead of the complete image.'
+        type: integer
       phase:
         type: string
       post_install_verified:
@@ -3049,6 +3052,14 @@ definitions:
     type: object
   radioota.Options:
     properties:
+      delta_base:
+        description: |-
+          DeltaBase sends the patch already created by CreateDelta from the image
+          with this SHA-256, instead of the complete image. DeltaSlot is the depot
+          slot that holds it on 8 MB boards (1 or 2); 4 MB boards have one patch area.
+        type: string
+      delta_slot:
+        type: integer
       depot_slot:
         description: |-
           DepotSlot 1 or 2 stores the image in that slot of the station's image
@@ -8842,6 +8853,14 @@ paths:
           in: query
           name: exercise_confirm_timeout
           type: boolean
+        - description: 'SHA-256 of the running image: send the patch created from it instead of the complete image'
+          in: query
+          name: delta_base
+          type: string
+        - description: Image depot slot (1 or 2) that holds the patch on 8 MB boards; default 1
+          in: query
+          name: delta_slot
+          type: integer
         - description: ESP32 application firmware binary
           in: body
           name: firmware

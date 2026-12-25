@@ -20,7 +20,7 @@
   let deltaOpen = $state(false);
   let showRouteKey = $state(false), routeKeyNotice = $state('');
   let controller = $state(''), signedTarget = $state(''), imageDetails = $state(null);
-  let options = $state({expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false});
+  let options = $state({expected_version:'', serve_from:'', depot_slot:0, delta_slot:1, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false});
   // Operator signing key (public part); the seed stays in Graywolf and its export.
   let signing = $state(null), signingId = $state('1'), signingNotice = $state(''), keyImport = $state(null);
   const signs = $derived(!!signing?.present && !options.unsigned);
@@ -77,7 +77,7 @@
       showRouteKey = false; routeKeyNotice = '';
       loaded = false; cfg = null; job = null; firmware = null; delta = null; deltaBase = null; deltaOpen = false; imageDetails = null; err = '';
       busy = false; pendingAction = ''; ready = false; engineError = '';
-      options = {expected_version:'', serve_from:'', depot_slot:0, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false};
+      options = {expected_version:'', serve_from:'', depot_slot:0, delta_slot:1, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false};
       signingNotice = '';
       const draft = otaDraft(destination);
       if (draft) { cfg = { ...draft.settings, relay_recipient: draft.settings.relay_recipient || '', relay_name: draft.settings.relay_name ?? relayName(draft.settings) }; frequencies = draft.frequencies; editing = true; loaded = true; }
@@ -238,15 +238,15 @@
     catch { signingNotice = 'Copy failed: select the public key and copy it.'; }
   }
   async function start() {
-    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready || versionTooLong || delta) return;
+    if (busy || !otaBoard(cfg?.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || running || !ready || versionTooLong || deltaConflict || (delta && !delta.fits)) return;
     const mode = options.exercise_confirm_timeout ? 'VALIDATION: withhold confirmation for 190 seconds, observe automatic rollback, reactivate and confirm.' : 'Activate and immediately confirm the new firmware.';
-    const replacement = options.replace_existing ? 'Discard the inactive candidate and its resume point first.' : 'Keep the existing resume point.';
-    if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; uncompressed image.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${options.depot_slot ? `Kept in depot slot ${options.depot_slot}, not installed.` : 'Installed and activated.'}\n${options.serve_from.trim() ? `Image sent by ${options.serve_from.trim().toUpperCase()}, which must already run it.` : 'Image sent by this controller.'}\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}\n${signs ? `Signed manifest with key ${signing.key_id} (fingerprint ${signing.fingerprint}).` : 'No signed manifest: refused by a station that requires signatures.'}`)) return;
+    const replacement = options.replace_existing ? `Discard the inactive candidate and its resume point first.${delta ? ' Also discard what the patch storage holds.' : ''}` : 'Keep the existing resume point.';
+    if (!window.confirm(`Update ${target}, signed identity ${signedTarget}, controller ${controller}, target board ${otaBoard(cfg.target_board).label}, with ${firmware.name} (${options.expected_version.trim()})?\n${imageDetails.sha256 || 'SHA-256 will be calculated by Graywolf after upload.'}\n128-byte blocks; ${delta ? `signed patch of ${delta.patch_size} bytes, for a station running ${delta.base_sha256.slice(0, 8)}…${delta.needs_p2 ? '' : `, kept in depot slot ${options.delta_slot}`}` : 'uncompressed image'}.\nController USB: ${cfg.bridge}. Controller / relay service: ${cfg.normal.frequency_hz / 1000000} MHz; target service: ${(cfg.target_normal || cfg.normal).frequency_hz / 1000000} MHz; transfer: ${cfg.transfer.frequency_hz / 1000000} MHz. Relay: ${cfg.via || 'direct'}; RF recipient: ${cfg.relay_recipient || cfg.via || 'none'}.\nGraywolf prepares and rechecks this route before sending firmware. Route roles are retained for subsequent updates. The relay is unavailable for APRS traffic during the operation.\n${options.depot_slot ? `Kept in depot slot ${options.depot_slot}, not installed.` : 'Installed and activated.'}\n${options.serve_from.trim() ? `Image sent by ${options.serve_from.trim().toUpperCase()}, which must already run it.` : 'Image sent by this controller.'}\n${mode}\n${replacement}\n${options.require_offline ? 'Require target Wi-Fi off and no active IP interface.' : 'Target offline check not requested.'}\n${signs ? `Signed manifest with key ${signing.key_id} (fingerprint ${signing.fingerprint}).` : 'No signed manifest: refused by a station that requires signatures.'}`)) return;
     busy = true; err = '';
     pendingAction = 'Sending update request to Graywolf…';
     const destination = target, requestGeneration = generation;
     try {
-      const result = await otaRequest(otaStartPath(base, options), { method: 'POST', body: firmware, binary: true, signal:sessionController?.signal });
+      const result = await otaRequest(otaStartPath(base, options, delta), { method: 'POST', body: firmware, binary: true, signal:sessionController?.signal });
       if (isCurrent(destination, requestGeneration)) { job = result; appliedRefresh = ++refreshSequence; }
     }
     catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
@@ -421,11 +421,19 @@
               <details class="help"><summary>?</summary><p>Graywolf signs every image with key {signing.key_id} unless this is ticked. A station that requires signatures refuses an unsigned image; older firmware ignores the signature.</p></details>
             {/if}
             <details class="help" bind:open={deltaOpen}>
-              <summary>Delta update: create the patch (optional)</summary>
-              <p>Graywolf compares the firmware selected above with the one {target} runs, then creates and signs the patch. Nothing is transmitted. Check preparation then compares the signed base with the running image. Patch transfer is not available yet: Update firmware sends the complete image.</p>
+              <summary>Delta update: send a patch (optional)</summary>
+              <p>Graywolf compares the firmware selected above with the one {target} runs, then creates and signs the patch. Nothing is transmitted at this step. Install patch then sends it; the station rebuilds the firmware, checks its signed SHA-256 and activates it like a complete image. The station needs firmware able to apply patches.</p>
               {#if delta}
                 <p>{deltaText(delta)}</p>
                 <p class="hash">Base SHA-256: {delta.base_sha256}</p>
+                {#if !delta.needs_p2}
+                  <label for="ota-delta-slot">Patch storage on {target}</label>
+                  <select id="ota-delta-slot" bind:value={options.delta_slot}>
+                    <option value={1}>Image depot, slot 1</option>
+                    <option value={2}>Image depot, slot 2</option>
+                  </select>
+                  <p>If this slot holds an image, tick Discard the previous inactive candidate below: the patch replaces it.</p>
+                {/if}
                 <Button variant="secondary" size="sm" disabled={busy || running} onclick={() => delta=null}>Discard this patch</Button>
               {:else}
                 <label for="ota-delta-base">Current firmware of {target}: leave empty if Graywolf sent it</label>
@@ -482,7 +490,7 @@
           {#if busy && pendingAction}<p role="status">{pendingAction}</p>{/if}
           <div class="buttons">
             <Button variant="secondary" onclick={checkPreparation} disabled={deltaConflict || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
-            <Button onclick={start} disabled={!!delta || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>Update firmware</Button>
+            <Button onclick={start} disabled={deltaConflict || (delta && !delta.fits) || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>{delta ? 'Install patch' : 'Update firmware'}</Button>
             {#if running}<Button variant="secondary" onclick={pause} disabled={!job.can_pause || busy}>Pause</Button>{/if}
             {#if running && job.serve_from}<Button variant="secondary" onclick={restartServer} disabled={busy}>Restart serving station</Button>{/if}
           </div>

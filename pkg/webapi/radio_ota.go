@@ -411,6 +411,8 @@ func (s *Server) saveRadioOTA(w http.ResponseWriter, r *http.Request) {
 // @Param replace_existing query boolean false "Explicitly discard the old inactive candidate and its resume point"
 // @Param require_offline query boolean false "Require target Wi-Fi off and no active IP interface"
 // @Param exercise_confirm_timeout query boolean false "Validation only: withhold confirmation, observe rollback, reactivate and confirm"
+// @Param delta_base query string false "SHA-256 of the running image: send the patch created from it instead of the complete image"
+// @Param delta_slot query integer false "Image depot slot (1 or 2) that holds the patch on 8 MB boards; default 1"
 // @Param firmware body string true "ESP32 application firmware binary"
 // @Success 202 {object} radioota.Job
 // @Security CookieAuth
@@ -460,6 +462,17 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 			return
 		}
 		opts.DepotSlot = slot
+	}
+	if v := r.URL.Query().Get("delta_base"); v != "" {
+		opts.DeltaBase = strings.ToLower(strings.TrimSpace(v))
+	}
+	if v := r.URL.Query().Get("delta_slot"); v != "" {
+		slot, err := strconv.Atoi(v)
+		if err != nil || slot < 1 || slot > 2 {
+			badRequest(w, "delta_slot must be 1 or 2")
+			return
+		}
+		opts.DeltaSlot = slot
 	}
 	for name, dst := range map[string]*bool{"replace_existing": &opts.ReplaceExisting, "require_offline": &opts.RequireOffline, "exercise_confirm_timeout": &opts.ExerciseConfirmTimeout, "unsigned": &opts.Unsigned} {
 		if values, present := r.URL.Query()[name]; present {

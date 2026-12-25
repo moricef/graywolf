@@ -7736,6 +7736,18 @@
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "SHA-256 of the running image: send the patch created from it instead of the complete image",
+                        "name": "delta_base",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Image depot slot (1 or 2) that holds the patch on 8 MB boards; default 1",
+                        "name": "delta_slot",
+                        "in": "query"
+                    },
+                    {
                         "description": "ESP32 application firmware binary",
                         "name": "firmware",
                         "in": "body",
@@ -13495,6 +13507,10 @@
                 "options": {
                     "$ref": "#/definitions/radioota.Options"
                 },
+                "patch_size": {
+                    "description": "PatchSize: a patch was sent instead of the complete image.",
+                    "type": "integer"
+                },
                 "phase": {
                     "type": "string"
                 },
@@ -13608,6 +13624,13 @@
         "radioota.Options": {
             "type": "object",
             "properties": {
+                "delta_base": {
+                    "description": "DeltaBase sends the patch already created by CreateDelta from the image\nwith this SHA-256, instead of the complete image. DeltaSlot is the depot\nslot that holds it on 8 MB boards (1 or 2); 4 MB boards have one patch area.",
+                    "type": "string"
+                },
+                "delta_slot": {
+                    "type": "integer"
+                },
                 "depot_slot": {
                     "description": "DepotSlot 1 or 2 stores the image in that slot of the station's image\ndepot (8 MB boards) without installing it; 0 installs it as usual.\nImageBoard is the board the image is built for, when it is not the station's.",
                     "type": "integer"

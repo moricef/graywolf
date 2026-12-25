@@ -778,6 +778,10 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		}
 		e.emit("image", map[string]any{"bytes": len(image), "sha256": shaText, "board_id": e.boardID, "initial": before})
 		if verified, err = e.transferImage(image, sha); err != nil {
+			var refused *protocolError
+			if e.patch != nil && errors.As(err, &refused) && refused.Status == 5 {
+				return errors.New("the patch storage of this station holds another image or an interrupted transfer: discard it, or choose the other slot")
+			}
 			return err
 		}
 	}

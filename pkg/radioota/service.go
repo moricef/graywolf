@@ -199,11 +199,22 @@ type Options struct {
 	// images built before signed manifests. A station that requires
 	// signatures refuses such a transfer.
 	Unsigned bool `json:"unsigned,omitempty"`
+	// DeltaBase sends the patch already created by CreateDelta from the image
+	// with this SHA-256, instead of the complete image. DeltaSlot is the depot
+	// slot that holds it on 8 MB boards (1 or 2); 4 MB boards have one patch area.
+	DeltaBase string `json:"delta_base,omitempty"`
+	DeltaSlot int    `json:"delta_slot,omitempty"`
 }
 
 func (o Options) Validate() error {
 	if o.DeltaManifest != nil && (!o.PreflightOnly || !o.PrepareRoute || o.ReplaceExisting || o.Unsigned || o.DepotSlot != 0 || o.ServeFrom != "" || o.ImageBoard != "" || o.ExerciseConfirmTimeout) {
 		return errors.New("a signed 168-byte delta manifest is only allowed for a preparation check against the target")
+	}
+	if o.DeltaBase != "" && (!validImageSHA(o.DeltaBase) || o.DeltaManifest != nil || o.PreflightOnly || o.Unsigned || o.DepotSlot != 0 || o.ServeFrom != "" || o.ImageBoard != "") {
+		return errors.New("a patch is signed, sent by this controller and installed on the target")
+	}
+	if o.DeltaSlot < 0 || o.DeltaSlot > 2 || o.DeltaSlot != 0 && o.DeltaBase == "" {
+		return errors.New("delta slot must be 1 or 2 and goes with a patch")
 	}
 	if o.ExpectedVersion == "" || len(o.ExpectedVersion) > 40 {
 		return errors.New("enter the expected firmware version (1–40 ASCII characters)")
@@ -229,6 +240,8 @@ type Runner func(args []string, output io.Writer) error
 
 type Job struct {
 	DeltaBaseSHA256 string `json:"delta_base_sha256,omitempty"`
+	// PatchSize: a patch was sent instead of the complete image.
+	PatchSize int `json:"patch_size,omitempty"`
 	// SignedKeyID names the operator key of the manifest sent (0: unsigned).
 	// ManifestAccepted: the station verified it. ManifestUnsupported: its
 	// firmware predates signed manifests and received the image unsigned.
@@ -552,6 +565,21 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 			return nil, e
 		}
 	}
+	var patch, patchManifest []byte
+	if opts.DeltaBase != "" {
+		if opts.DeltaSlot == 0 {
+			opts.DeltaSlot = 1
+		}
+		if deltaRoom(cfg.TargetBoard) == deltaRoomTTGO && opts.DeltaSlot != 1 {
+			return nil, errors.New("this board has a single patch area")
+		}
+		if patch, patchManifest, e = s.createdDelta(opts.DeltaBase, image, board.ID, opts.ExpectedVersion); e != nil {
+			return nil, e
+		}
+		if room := deltaRoom(cfg.TargetBoard); len(patch) > room {
+			return nil, fmt.Errorf("the patch (%d bytes) exceeds the %d bytes this board reserves: send the complete image", len(patch), room)
+		}
+	}
 	runner := s.runner
 	if runner == nil {
 		signer := s.signer
@@ -569,6 +597,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	if delta != nil {
 		files["delta-manifest.bin"] = opts.DeltaManifest[:]
 		opts.DeltaManifest = nil
+	}
+	if patch != nil {
+		files["patch.bin"], files["manifest.bin"] = patch, patchManifest
 	}
 	profiles, _ := json.Marshal(struct {
 		Normal       Profile  `json:"normal"`
@@ -679,6 +710,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	var manifestKey byte
 	if delta != nil {
 		manifestKey = delta.KeyID
+	} else if patch != nil {
+		args = append(args, "--manifest", filepath.Join(dir, "manifest.bin"), "--delta-patch", filepath.Join(dir, "patch.bin"), "--depot-slot", strconv.Itoa(opts.DeltaSlot-1))
+		manifestKey = patchManifest[1]
 	} else if !opts.Unsigned {
 		signed, err := s.signImage(image, board.ID, opts.ExpectedVersion)
 		if err != nil {
@@ -698,6 +732,10 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	j := &Job{SignedKeyID: manifestKey, ServeFrom: opts.ServeFrom, Relay: cfg.Via, RelayRecipient: cfg.RelayRecipient, Chain: cfg.Chain, Engine: "native-go", BoardID: board.ID, TargetBoard: cfg.TargetBoard, Source: source, SignedTarget: signedTarget, ExpectedVersion: opts.ExpectedVersion, BlockSize: 128, Options: opts, ID: id, Target: target, State: "running", Phase: "connecting", Total: len(image), SHA256: hex.EncodeToString(sum[:]), CanPause: true, Started: time.Now().UTC(), dir: dir}
 	if delta != nil {
 		j.DeltaBaseSHA256 = hex.EncodeToString(delta.BaseSHA256[:])
+	}
+	if patch != nil {
+		// Progress counts the bytes sent over the air.
+		j.DeltaBaseSHA256, j.PatchSize, j.Total = strings.ToLower(opts.DeltaBase), len(patch), len(patch)
 	}
 	s.jobs[target] = j
 	s.active = id
@@ -815,7 +853,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 
 		case "engine_failed":
 			// Serving errors name the station and the cause; show them as is.
-			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "delta base") || strings.HasPrefix(first, "serving station") ||
+			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "delta base") || deltaRefusal(first) || strings.HasPrefix(first, "serving station") ||
 				strings.HasPrefix(first, "target refused the serv") || strings.HasPrefix(first, "neither the target") {
 				j.Error = first + "."
 			} else if text := manifestRefusal(first); text != "" {
@@ -842,6 +880,9 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 		case "verified":
 			j.ServeWatching = false
 			j.Phase = "verifying"
+		case "delta_stored":
+			j.Phase = "applying"
+			j.Written = j.Total
 		case "activation_starting":
 			j.Phase = "confirming"
 			j.CanPause = false
@@ -887,7 +928,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 	defer s.mu.Unlock()
 	j.CanPause = false
 	j.ServeWatching = false
-	if err == nil && j.DeltaBaseSHA256 != "" && (j.RouteProof == nil || j.RouteProof.ImageSHA != j.DeltaBaseSHA256 || !j.Options.PreflightOnly) {
+	if err == nil && j.DeltaBaseSHA256 != "" && (j.RouteProof == nil || j.RouteProof.ImageSHA != j.DeltaBaseSHA256 || j.Options.PreflightOnly == (j.PatchSize != 0)) {
 		j.Error = "Delta base did not match the authenticated running image."
 		err = errors.New(j.Error)
 	}

@@ -524,6 +524,11 @@ func TestRadioOTADeltaCreation(t *testing.T) {
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &d) != nil || !d.Fits || len(d.Manifest) != 224 {
 		t.Fatal(rec.Code, rec.Body.String())
 	}
+	for _, query := range []string{"&delta_base=ab", "&delta_slot=1", "&delta_slot=3&delta_base=" + d.BaseSHA256, "&unsigned=true&delta_base=" + d.BaseSHA256} {
+		if rec = post("/firmware?expected_version=new"+query, image); rec.Code != 400 {
+			t.Fatal(query, rec.Code, rec.Body.String())
+		}
+	}
 	if rec = post("/delta?expected_version=&base_sha256="+added["base_sha256"], image); rec.Code != 400 {
 		t.Fatal("missing version", rec.Code)
 	}

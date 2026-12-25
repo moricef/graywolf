@@ -206,6 +206,45 @@ func (s *Service) deltaPath(board uint32, base, image [32]byte, kind string) str
 	return filepath.Join(s.root, deltasFolder, fmt.Sprintf("%08x-%x-%x.%s", board, base, image, kind))
 }
 
+// createdDelta returns the patch and manifest kept by CreateDelta, checked
+// again against the image and version about to be sent.
+func (s *Service) createdDelta(baseSHA string, image []byte, board uint32, version string) (patch, manifest []byte, err error) {
+	var base [32]byte
+	if _, err = hex.Decode(base[:], []byte(baseSHA)); err != nil {
+		return nil, nil, err
+	}
+	sum := sha256.Sum256(image)
+	manifest, err = os.ReadFile(s.deltaPath(board, base, sum, "manifest"))
+	if err == nil {
+		patch, err = os.ReadFile(s.deltaPath(board, base, sum, "patch"))
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, errors.New("create the patch for this firmware first")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	m, err := s.checkDeltaManifest(manifest, image, board, version)
+	if err != nil {
+		return nil, nil, err
+	}
+	if m.BaseSHA256 != base || len(patch) == 0 || len(patch) >= len(image) {
+		return nil, nil, errors.New("the kept patch is not usable: create it again")
+	}
+	return patch, manifest, nil
+}
+
+// deltaRefusal reports whether an engine error explains itself to the operator.
+func deltaRefusal(err string) bool {
+	for _, prefix := range []string{"this station cannot receive a patch", "the patch (", "the patch storage", "the station could not rebuild",
+		"the station keeps another", "the station stopped rebuilding", "the station did not finish rebuilding"} {
+		if strings.HasPrefix(err, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // signedDeltaManifest reuses the manifest already issued for the same patch,
 // for the same reason as signedManifest: an interrupted transfer resumes
 // against the bytes the station kept.

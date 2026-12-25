@@ -7,8 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,5 +154,111 @@ func TestDeltaTooLargeForTheBoard(t *testing.T) {
 	d, err := s.CreateDelta("DEMO", sum, "new", fill(2))
 	if err != nil || d.Fits || d.PatchSize <= d.Room {
 		t.Fatalf("%+v %v", d, err)
+	}
+}
+
+func TestStartSendsTheCreatedPatch(t *testing.T) {
+	base := preparedFake(0x484c5633, "").image
+	image := bytes.Clone(base)
+	copy(image[256:], imageBoardMarker+"HLV3")
+	s := deltaService(t, "heltec-v3")
+	if _, err := s.GenerateSigningKey(3); err != nil {
+		t.Fatal(err)
+	}
+	baseSHA, err := s.AddDeltaBase("DEMO", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	opts := Options{ExpectedVersion: "new", PrepareRoute: true, DeltaBase: baseSHA}
+	if _, err = s.Start("DEMO", "CTRL-1", "DEMO-1", secret, image, opts); err == nil || !strings.Contains(err.Error(), "create the patch") {
+		t.Fatal("started without a patch:", err)
+	}
+	d, err := s.CreateDelta("DEMO", baseSHA, "new", image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := opts
+	wrong.ExpectedVersion = "other"
+	if _, err = s.Start("DEMO", "CTRL-1", "DEMO-1", secret, image, wrong); err == nil {
+		t.Fatal("patch signed for another version accepted")
+	}
+	args, applying := make(chan []string, 1), make(chan struct{})
+	sum := sha256.Sum256(image)
+	proof := func(running uint32, sha string) string {
+		return fmt.Sprintf(`{"pending":%t,"running":%d,"boot":%d,"version":"new","image_sha":"%s"}`, false, running, running, sha)
+	}
+	s.runner = func(a []string, out io.Writer) error {
+		args <- a
+		fmt.Fprintf(out, `{"event":"route_authenticated","reply":%s}`+"\n", proof(65536, baseSHA))
+		fmt.Fprintf(out, `{"event":"page_committed","written":%d}`+"\n", d.PatchSize)
+		fmt.Fprintln(out, `{"event":"delta_stored"}`)
+		fmt.Fprintf(out, `{"event":"delta_progress","written":%d}`+"\n", len(image)/2)
+		<-applying
+		pending := strings.Replace(proof(0x1f0000, hex.EncodeToString(sum[:])), "false", "true", 1)
+		fmt.Fprintf(out, `{"event":"boot_pending_confirmation","reply":%s}`+"\n", pending)
+		for _, event := range []string{"radio_confirmed", "post_install_verified"} {
+			fmt.Fprintf(out, `{"event":"%s","reply":%s}`+"\n", event, proof(0x1f0000, hex.EncodeToString(sum[:])))
+		}
+		return nil
+	}
+	j, err := s.Start("DEMO", "CTRL-1", "DEMO-1", secret, image, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Total != d.PatchSize || j.PatchSize != d.PatchSize || j.DeltaBaseSHA256 != baseSHA || j.SignedKeyID != 3 {
+		t.Fatalf("%+v", j)
+	}
+	joined := strings.Join(<-args, " ")
+	for _, want := range []string{"--delta-patch ", "--manifest ", "--depot-slot 0"} {
+		if !strings.Contains(joined, want) {
+			t.Fatal("missing", want, joined)
+		}
+	}
+	wait := func(done func(*Job) bool) *Job {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			if j := s.Status("DEMO"); done(j) {
+				return j
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("%+v", s.Status("DEMO"))
+		return nil
+	}
+	if j = wait(func(j *Job) bool { return j.Phase == "applying" }); j.Written != j.Total {
+		t.Fatalf("progress counts image bytes: %+v", j)
+	}
+	close(applying)
+	if j = wait(func(j *Job) bool { return j.State != "running" }); j.State != "succeeded" {
+		t.Fatalf("%+v", j)
+	}
+	// The installed image is known: the next patch needs no file.
+	if j.runningImage() != hex.EncodeToString(sum[:]) {
+		t.Fatal("installed image not recorded")
+	}
+	if _, err = s.findImage(j.runningImage()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeltaOptions(t *testing.T) {
+	sha := strings.Repeat("ab", 32)
+	for name, o := range map[string]Options{
+		"bad sha":       {DeltaBase: "ab"},
+		"preflight":     {DeltaBase: sha, PreflightOnly: true},
+		"unsigned":      {DeltaBase: sha, Unsigned: true},
+		"depot":         {DeltaBase: sha, DepotSlot: 1},
+		"served":        {DeltaBase: sha, ServeFrom: "RELAYX"},
+		"slot 3":        {DeltaBase: sha, DeltaSlot: 3},
+		"slot, no base": {DeltaSlot: 1},
+	} {
+		o.ExpectedVersion = "new"
+		if o.Validate() == nil {
+			t.Error(name)
+		}
+	}
+	if err := (Options{ExpectedVersion: "new", DeltaBase: sha, DeltaSlot: 2, ReplaceExisting: true}).Validate(); err != nil {
+		t.Error(err)
 	}
 }

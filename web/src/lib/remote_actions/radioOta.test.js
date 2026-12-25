@@ -209,3 +209,17 @@ test('patch creation names what is missing', async () => {
     [{versionTooLong:true}, /too long/], [{signingKey:false}, /signing key/], [{unsigned:true}, /Untick/]])
     assert.match(deltaBlocker({...ready, ...change}), text);
 });
+
+test('a created patch is sent by its base, with its storage slot on 8 MB boards', async () => {
+  const {otaStartPath, otaPhase, manifestText} = await import('./radioOta.js');
+  const query = (options, delta) => new URL(`http://x${otaStartPath('/ota', {expected_version:'new', ...options}, delta)}`).searchParams;
+  const delta = {base_sha256:'ab', needs_p2:false};
+  assert.equal(query({delta_slot:2}, delta).get('delta_base'), 'ab');
+  assert.equal(query({delta_slot:2}, delta).get('delta_slot'), '2');
+  assert.equal(query({delta_slot:2}, {...delta, needs_p2:true}).get('delta_slot'), '1');
+  assert.equal(query({delta_slot:2}, null).get('delta_slot'), null);
+  assert.match(otaPhase({state:'running', phase:'applying'}), /rebuilding/);
+  const job = {delta_base_sha256:'ab', patch_size:125772, signed_key_id:1};
+  assert.match(manifestText(job), /patch of 125772 bytes.*not yet verified/);
+  assert.match(manifestText({...job, manifest_accepted:true}), /, verified by the station/);
+});

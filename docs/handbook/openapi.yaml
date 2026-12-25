@@ -2229,6 +2229,9 @@ definitions:
         type: string
       id:
         type: integer
+      key_fingerprint:
+        description: KeyFingerprint matches the fingerprint the iGate WebUI shows for its key.
+        type: string
       key_id:
         type: string
       last_counter:
@@ -2888,6 +2891,52 @@ definitions:
       version:
         type: string
     type: object
+  radioota.DeltaPackage:
+    properties:
+      base_sha256:
+        type: string
+      fits:
+        type: boolean
+      image_size:
+        type: integer
+      manifest:
+        type: string
+      needs_p2:
+        type: boolean
+      patch_size:
+        type: integer
+      room:
+        type: integer
+      sha256:
+        type: string
+    type: object
+  radioota.DepotInventory:
+    properties:
+      available:
+        type: boolean
+      slots:
+        items:
+          $ref: '#/definitions/radioota.DepotSlot'
+        type: array
+    type: object
+  radioota.DepotSlot:
+    properties:
+      board:
+        type: string
+      complete:
+        type: boolean
+      sha256:
+        type: string
+      size:
+        type: integer
+    type: object
+  radioota.Hop:
+    properties:
+      callsign:
+        type: string
+      recipient:
+        type: string
+    type: object
   radioota.Job:
     properties:
       block_size:
@@ -2896,8 +2945,16 @@ definitions:
         type: integer
       can_pause:
         type: boolean
+      chain:
+        items:
+          $ref: '#/definitions/radioota.Hop'
+        type: array
       controller_service_restored:
         type: boolean
+      delta_base_sha256:
+        type: string
+      depot:
+        $ref: '#/definitions/radioota.DepotInventory'
       engine:
         type: string
       error:
@@ -2908,8 +2965,15 @@ definitions:
         $ref: '#/definitions/radioota.BootProof'
       id:
         type: string
+      manifest_accepted:
+        type: boolean
+      manifest_unsupported:
+        type: boolean
       options:
         $ref: '#/definitions/radioota.Options'
+      patch_size:
+        description: 'PatchSize: a patch was sent instead of the complete image.'
+        type: integer
       phase:
         type: string
       post_install_verified:
@@ -2930,10 +2994,24 @@ definitions:
         type: boolean
       route_proof:
         $ref: '#/definitions/radioota.BootProof'
+      serve_from:
+        type: string
+      serve_repairs:
+        type: integer
+      serve_report:
+        type: integer
+      serve_watching:
+        type: boolean
       session_released:
         type: boolean
       sha256:
         type: string
+      signed_key_id:
+        description: |-
+          SignedKeyID names the operator key of the manifest sent (0: unsigned).
+          ManifestAccepted: the station verified it. ManifestUnsupported: its
+          firmware predates signed manifests and received the image unsigned.
+        type: integer
       signed_target:
         type: string
       source:
@@ -2953,11 +3031,46 @@ definitions:
       written:
         type: integer
     type: object
+  radioota.LocalSF:
+    properties:
+      max_sf:
+        type: integer
+      min_sf:
+        type: integer
+      rx_cr:
+        type: integer
+      rx_frequency_hz:
+        type: integer
+      rx_sf:
+        type: integer
+      tx_cr:
+        type: integer
+      tx_frequency_hz:
+        type: integer
+      tx_sf:
+        type: integer
+    type: object
   radioota.Options:
     properties:
+      delta_base:
+        description: |-
+          DeltaBase sends the patch already created by CreateDelta from the image
+          with this SHA-256, instead of the complete image. DeltaSlot is the depot
+          slot that holds it on 8 MB boards (1 or 2); 4 MB boards have one patch area.
+        type: string
+      delta_slot:
+        type: integer
+      depot_slot:
+        description: |-
+          DepotSlot 1 or 2 stores the image in that slot of the station's image
+          depot (8 MB boards) without installing it; 0 installs it as usual.
+          ImageBoard is the board the image is built for, when it is not the station's.
+        type: integer
       exercise_confirm_timeout:
         type: boolean
       expected_version:
+        type: string
+      image_board:
         type: string
       preflight_only:
         type: boolean
@@ -2966,6 +3079,17 @@ definitions:
       replace_existing:
         type: boolean
       require_offline:
+        type: boolean
+      serve_from:
+        description: |-
+          ServeFrom names, as heard on the air, a station that runs this exact
+          image and sends it to the target itself; Graywolf only authorises.
+        type: string
+      unsigned:
+        description: |-
+          Unsigned sends no manifest even when a signing key is installed: for
+          images built before signed manifests. A station that requires
+          signatures refuses such a transfer.
         type: boolean
     type: object
   radioota.Profile:
@@ -2985,11 +3109,24 @@ definitions:
     properties:
       bridge:
         type: string
+      chain:
+        description: Chain lists further relays after Via, nearest first, towards the target.
+        items:
+          $ref: '#/definitions/radioota.Hop'
+        type: array
       has_route_secret:
         type: boolean
+      network_key_fingerprint:
+        description: |-
+          NetworkKeyFingerprint identifies the network route key Graywolf offers
+          for every relayed route that has no key of its own.
+        type: string
       normal:
         $ref: '#/definitions/radioota.Profile'
       relay_recipient:
+        type: string
+      route_key_fingerprint:
+        description: RouteKeyFingerprint matches the fingerprint the iGate WebUI shows for its route key.
         type: string
       route_secret:
         type: string
@@ -3000,6 +3137,32 @@ definitions:
       transfer:
         $ref: '#/definitions/radioota.Profile'
       via:
+        type: string
+    type: object
+  radioota.SigningKey:
+    properties:
+      created:
+        type: string
+      format:
+        type: string
+      key_id:
+        type: integer
+      public_key:
+        type: string
+      seed:
+        type: string
+    type: object
+  radioota.SigningKeyInfo:
+    properties:
+      created:
+        type: string
+      fingerprint:
+        type: string
+      key_id:
+        type: integer
+      present:
+        type: boolean
+      public_key:
         type: string
     type: object
   rfdx.ChannelStatistics:
@@ -3676,6 +3839,23 @@ definitions:
       wind_mph:
         description: WindSpeed is the sustained wind speed in miles per hour; nil when not reported.
         type: number
+    type: object
+  webapi.localRadioSFRequest:
+    properties:
+      port:
+        type: string
+      rx_cr:
+        type: integer
+      rx_frequency_hz:
+        type: integer
+      rx_sf:
+        type: integer
+      tx_cr:
+        type: integer
+      tx_frequency_hz:
+        type: integer
+      tx_sf:
+        type: integer
     type: object
   webapi.packetDTO:
     properties:
@@ -7735,6 +7915,28 @@ paths:
       summary: Delete message thread
       tags:
         - messages
+  /messages/threads/{kind}/{key}/read:
+    post:
+      operationId: markMessageThreadRead
+      parameters:
+        - description: dm or tactical
+          in: path
+          name: kind
+          required: true
+          type: string
+        - description: Callsign or tactical name
+          in: path
+          name: key
+          required: true
+          type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+        - CookieAuth: []
+      summary: Mark all inbound messages in a conversation read
+      tags:
+        - messages
   /otp-credentials:
     get:
       operationId: listOTPCredentials
@@ -8426,6 +8628,100 @@ paths:
       summary: Test rigctld connection
       tags:
         - ptt
+  /radio-ota-signing-key:
+    delete:
+      operationId: removeRadioOTASigningKey
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+      security:
+        - CookieAuth: []
+      summary: Remove the OTA signing key
+      tags:
+        - radio-ota
+    get:
+      operationId: getRadioOTASigningKey
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+      security:
+        - CookieAuth: []
+      summary: Get the OTA signing key (public part)
+      tags:
+        - radio-ota
+    post:
+      consumes:
+        - application/json
+      operationId: generateRadioOTASigningKey
+      parameters:
+        - description: key_id 1-255
+          in: body
+          name: body
+          required: true
+          schema:
+            type: object
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Create the OTA signing key
+      tags:
+        - radio-ota
+  /radio-ota-signing-key/export:
+    get:
+      operationId: exportRadioOTASigningKey
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKey'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Export the OTA signing key backup (secret)
+      tags:
+        - radio-ota
+  /radio-ota-signing-key/import:
+    post:
+      consumes:
+        - application/json
+      operationId: importRadioOTASigningKey
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.SigningKeyInfo'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Restore the OTA signing key from a backup
+      tags:
+        - radio-ota
   /radio-ota/{target}:
     get:
       operationId: getRadioOTA
@@ -8446,6 +8742,87 @@ paths:
       security:
         - CookieAuth: []
       summary: Get radio OTA station settings and progress
+      tags:
+        - radio-ota
+  /radio-ota/{target}/delta:
+    post:
+      consumes:
+        - application/octet-stream
+      operationId: createRadioOTADelta
+      parameters:
+        - description: Station RF identity
+          in: path
+          name: target
+          required: true
+          type: string
+        - description: Version of the final image
+          in: query
+          name: expected_version
+          required: true
+          type: string
+        - description: 'Base image; default: the image reported by the station in its last attempt'
+          in: query
+          name: base_sha256
+          type: string
+        - description: Final ESP32 application image
+          in: body
+          name: firmware
+          required: true
+          schema:
+            type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.DeltaPackage'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "409":
+          description: Graywolf does not hold the base image
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Create and sign the delta patch to a firmware image; nothing is transmitted
+      tags:
+        - radio-ota
+  /radio-ota/{target}/delta-base:
+    post:
+      consumes:
+        - application/octet-stream
+      operationId: addRadioOTADeltaBase
+      parameters:
+        - description: Station RF identity
+          in: path
+          name: target
+          required: true
+          type: string
+        - description: Application image the station runs
+          in: body
+          name: firmware
+          required: true
+          schema:
+            type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Keep a firmware file as the base of a delta update
       tags:
         - radio-ota
   /radio-ota/{target}/firmware:
@@ -8476,6 +8853,14 @@ paths:
           in: query
           name: exercise_confirm_timeout
           type: boolean
+        - description: 'SHA-256 of the running image: send the patch created from it instead of the complete image'
+          in: query
+          name: delta_base
+          type: string
+        - description: Image depot slot (1 or 2) that holds the patch on 8 MB boards; default 1
+          in: query
+          name: delta_slot
+          type: integer
         - description: ESP32 application firmware binary
           in: body
           name: firmware
@@ -8531,6 +8916,10 @@ paths:
           name: expected_version
           required: true
           type: string
+        - description: Signed 168-byte delta manifest, unpadded base64url. Verify the running base only.
+          in: query
+          name: delta_manifest
+          type: string
         - description: Image to validate locally; no firmware blocks transmitted
           in: body
           name: firmware
@@ -8547,6 +8936,54 @@ paths:
       security:
         - CookieAuth: []
       summary: Prepare and verify a LoRa OTA route without transferring firmware
+      tags:
+        - radio-ota
+  /radio-ota/{target}/restart-server:
+    post:
+      operationId: restartRadioOTAServer
+      parameters:
+        - description: Target station
+          in: path
+          name: target
+          required: true
+          type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Job'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Restart the serving station
+      tags:
+        - radio-ota
+  /radio-ota/{target}/route-key/reveal:
+    post:
+      operationId: revealRadioOTARouteKey
+      parameters:
+        - description: Target station
+          in: path
+          name: target
+          required: true
+          type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Reveal the saved route key
       tags:
         - radio-ota
   /radio-ota/{target}/settings:
@@ -9268,6 +9705,30 @@ paths:
       summary: Accept a tactical invite (subscribe)
       tags:
         - messages
+  /tnc2/local-radio:
+    post:
+      consumes:
+        - application/json
+      operationId: localRadioSF
+      parameters:
+        - description: USB port and optional RX/TX radio settings
+          in: body
+          name: body
+          required: true
+          schema:
+            $ref: '#/definitions/webapi.localRadioSFRequest'
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.LocalSF'
+      security:
+        - CookieAuth: []
+      summary: Read or set the local controller's LoRa frequencies, spreading factors and coding rates over USB
+      tags:
+        - radio-ota
   /tx-timing:
     get:
       operationId: listTxTiming

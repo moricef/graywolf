@@ -52,12 +52,12 @@ export function otaPhase(job) {
   if (job.state === 'failed') return job.error || 'Update failed';
   if (job.state === 'paused') return 'Paused. Allow up to one minute for radio recovery, then restart with the same firmware.';
   return ({ preparing_route:'Preparing signed radio route', checking_route:'Checking authenticated route', releasing_session:'Closing the preparation check. Saved firmware progress is preserved; this may include a 65-second wait for session expiry.', connecting: 'Contacting station', sending: 'Sending firmware', verifying: 'Verifying firmware',
-    confirming: 'Starting and confirming new firmware', waiting_rollback: 'Validation: withholding confirmation for rollback',
+    applying: 'Patch received; the station is rebuilding and checking the firmware', confirming: 'Starting and confirming new firmware', waiting_rollback: 'Validation: withholding confirmation for rollback',
     reactivating: 'Validation: rollback observed, reactivating candidate', checking_installation: 'Reading back installed version, partition and SHA-256', recovering: 'Recovering radio link',
     repairing: 'Repairing missing blocks', pausing: 'Pausing and restoring radio profile' })[job.phase] || 'Updating';
 }
 
-export function otaStartPath(base, options) {
+export function otaStartPath(base, options, delta = null) {
   const query = new URLSearchParams({expected_version: options.expected_version.trim()});
   for (const name of ['replace_existing', 'require_offline', 'exercise_confirm_timeout', 'unsigned']) {
     if (options[name]) query.set(name, 'true');
@@ -67,6 +67,10 @@ export function otaStartPath(base, options) {
   if (options.depot_slot) {
     query.set('depot_slot', String(options.depot_slot));
     if (options.image_board) query.set('image_board', options.image_board);
+  }
+  if (delta) {
+    query.set('delta_base', delta.base_sha256);
+    query.set('delta_slot', String(delta.needs_p2 ? 1 : options.delta_slot || 1));
   }
   return `${base}/firmware${query.size ? `?${query}` : ''}`;
 }
@@ -184,8 +188,12 @@ export async function otaSigningKeyExport() {
 export const manifestVersionMax = 24;
 
 export function manifestText(job) {
-  if (job?.delta_base_sha256) return `Delta manifest verified by Graywolf (key ${job.signed_key_id}). Required running SHA-256: ${job.delta_base_sha256}`;
+  if (job?.delta_base_sha256 && !job.patch_size) return `Delta manifest verified by Graywolf (key ${job.signed_key_id}). Required running SHA-256: ${job.delta_base_sha256}`;
   if (!job) return '';
+  if (job.patch_size) {
+    const patch = `Signed patch of ${job.patch_size} bytes (key ${job.signed_key_id})`;
+    return `${patch}, ${job.manifest_accepted ? 'verified' : 'not yet verified'} by the station. Base SHA-256: ${job.delta_base_sha256}`;
+  }
   if (job.manifest_accepted) return `Signed manifest (key ${job.signed_key_id}) verified by the station`;
   if (job.manifest_unsupported) return 'Station firmware predates signed manifests: image sent unsigned';
   if (job.signed_key_id) return `Signed manifest (key ${job.signed_key_id}) not yet verified`;

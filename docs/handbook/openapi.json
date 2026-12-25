@@ -5977,6 +5977,41 @@
                 }
             }
         },
+        "/messages/threads/{kind}/{key}/read": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "messages"
+                ],
+                "summary": "Mark all inbound messages in a conversation read",
+                "operationId": "markMessageThreadRead",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "dm or tactical",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Callsign or tactical name",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/messages/{id}": {
             "get": {
                 "security": [
@@ -7335,6 +7370,159 @@
                 }
             }
         },
+        "/radio-ota-signing-key": {
+            "get": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Get the OTA signing key (public part)",
+                "operationId": "getRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Create the OTA signing key",
+                "operationId": "generateRadioOTASigningKey",
+                "parameters": [
+                    {
+                        "description": "key_id 1-255",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Remove the OTA signing key",
+                "operationId": "removeRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota-signing-key/export": {
+            "get": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Export the OTA signing key backup (secret)",
+                "operationId": "exportRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKey"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota-signing-key/import": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Restore the OTA signing key from a backup",
+                "operationId": "importRadioOTASigningKey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.SigningKeyInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/radio-ota/{target}": {
             "get": {
                 "security": [
@@ -7365,6 +7553,132 @@
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota/{target}/delta": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Create and sign the delta patch to a firmware image; nothing is transmitted",
+                "operationId": "createRadioOTADelta",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Station RF identity",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version of the final image",
+                        "name": "expected_version",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Base image; default: the image reported by the station in its last attempt",
+                        "name": "base_sha256",
+                        "in": "query"
+                    },
+                    {
+                        "description": "Final ESP32 application image",
+                        "name": "firmware",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.DeltaPackage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Graywolf does not hold the base image",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota/{target}/delta-base": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Keep a firmware file as the base of a delta update",
+                "operationId": "addRadioOTADeltaBase",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Station RF identity",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Application image the station runs",
+                        "name": "firmware",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
                         }
                     }
                 }
@@ -7419,6 +7733,18 @@
                         "type": "boolean",
                         "description": "Validation only: withhold confirmation, observe rollback, reactivate and confirm",
                         "name": "exercise_confirm_timeout",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "SHA-256 of the running image: send the patch created from it instead of the complete image",
+                        "name": "delta_base",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Image depot slot (1 or 2) that holds the patch on 8 MB boards; default 1",
+                        "name": "delta_slot",
                         "in": "query"
                     },
                     {
@@ -7509,6 +7835,12 @@
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "Signed 168-byte delta manifest, unpadded base64url. Verify the running base only.",
+                        "name": "delta_manifest",
+                        "in": "query"
+                    },
+                    {
                         "description": "Image to validate locally; no firmware blocks transmitted",
                         "name": "firmware",
                         "in": "body",
@@ -7523,6 +7855,83 @@
                         "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/radioota.Job"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota/{target}/restart-server": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Restart the serving station",
+                "operationId": "restartRadioOTAServer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Target station",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.Job"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota/{target}/route-key/reveal": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Reveal the saved route key",
+                "operationId": "revealRadioOTARouteKey",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Target station",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
                         }
                     }
                 }
@@ -8639,6 +9048,45 @@
                         "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/tnc2/local-radio": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Read or set the local controller's LoRa frequencies, spreading factors and coding rates over USB",
+                "operationId": "localRadioSF",
+                "parameters": [
+                    {
+                        "description": "USB port and optional RX/TX radio settings",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapi.localRadioSFRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.LocalSF"
                         }
                     }
                 }
@@ -12068,6 +12516,10 @@
                 "id": {
                     "type": "integer"
                 },
+                "key_fingerprint": {
+                    "description": "KeyFingerprint matches the fingerprint the iGate WebUI shows for its key.",
+                    "type": "string"
+                },
                 "key_id": {
                     "type": "string"
                 },
@@ -12933,6 +13385,77 @@
                 }
             }
         },
+        "radioota.DeltaPackage": {
+            "type": "object",
+            "properties": {
+                "base_sha256": {
+                    "type": "string"
+                },
+                "fits": {
+                    "type": "boolean"
+                },
+                "image_size": {
+                    "type": "integer"
+                },
+                "manifest": {
+                    "type": "string"
+                },
+                "needs_p2": {
+                    "type": "boolean"
+                },
+                "patch_size": {
+                    "type": "integer"
+                },
+                "room": {
+                    "type": "integer"
+                },
+                "sha256": {
+                    "type": "string"
+                }
+            }
+        },
+        "radioota.DepotInventory": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "slots": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.DepotSlot"
+                    }
+                }
+            }
+        },
+        "radioota.DepotSlot": {
+            "type": "object",
+            "properties": {
+                "board": {
+                    "type": "string"
+                },
+                "complete": {
+                    "type": "boolean"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "radioota.Hop": {
+            "type": "object",
+            "properties": {
+                "callsign": {
+                    "type": "string"
+                },
+                "recipient": {
+                    "type": "string"
+                }
+            }
+        },
         "radioota.Job": {
             "type": "object",
             "properties": {
@@ -12945,8 +13468,20 @@
                 "can_pause": {
                     "type": "boolean"
                 },
+                "chain": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.Hop"
+                    }
+                },
                 "controller_service_restored": {
                     "type": "boolean"
+                },
+                "delta_base_sha256": {
+                    "type": "string"
+                },
+                "depot": {
+                    "$ref": "#/definitions/radioota.DepotInventory"
                 },
                 "engine": {
                     "type": "string"
@@ -12963,8 +13498,18 @@
                 "id": {
                     "type": "string"
                 },
+                "manifest_accepted": {
+                    "type": "boolean"
+                },
+                "manifest_unsupported": {
+                    "type": "boolean"
+                },
                 "options": {
                     "$ref": "#/definitions/radioota.Options"
+                },
+                "patch_size": {
+                    "description": "PatchSize: a patch was sent instead of the complete image.",
+                    "type": "integer"
                 },
                 "phase": {
                     "type": "string"
@@ -12996,11 +13541,27 @@
                 "route_proof": {
                     "$ref": "#/definitions/radioota.BootProof"
                 },
+                "serve_from": {
+                    "type": "string"
+                },
+                "serve_repairs": {
+                    "type": "integer"
+                },
+                "serve_report": {
+                    "type": "integer"
+                },
+                "serve_watching": {
+                    "type": "boolean"
+                },
                 "session_released": {
                     "type": "boolean"
                 },
                 "sha256": {
                     "type": "string"
+                },
+                "signed_key_id": {
+                    "description": "SignedKeyID names the operator key of the manifest sent (0: unsigned).\nManifestAccepted: the station verified it. ManifestUnsupported: its\nfirmware predates signed manifests and received the image unsigned.",
+                    "type": "integer"
                 },
                 "signed_target": {
                     "type": "string"
@@ -13031,13 +13592,56 @@
                 }
             }
         },
+        "radioota.LocalSF": {
+            "type": "object",
+            "properties": {
+                "max_sf": {
+                    "type": "integer"
+                },
+                "min_sf": {
+                    "type": "integer"
+                },
+                "rx_cr": {
+                    "type": "integer"
+                },
+                "rx_frequency_hz": {
+                    "type": "integer"
+                },
+                "rx_sf": {
+                    "type": "integer"
+                },
+                "tx_cr": {
+                    "type": "integer"
+                },
+                "tx_frequency_hz": {
+                    "type": "integer"
+                },
+                "tx_sf": {
+                    "type": "integer"
+                }
+            }
+        },
         "radioota.Options": {
             "type": "object",
             "properties": {
+                "delta_base": {
+                    "description": "DeltaBase sends the patch already created by CreateDelta from the image\nwith this SHA-256, instead of the complete image. DeltaSlot is the depot\nslot that holds it on 8 MB boards (1 or 2); 4 MB boards have one patch area.",
+                    "type": "string"
+                },
+                "delta_slot": {
+                    "type": "integer"
+                },
+                "depot_slot": {
+                    "description": "DepotSlot 1 or 2 stores the image in that slot of the station's image\ndepot (8 MB boards) without installing it; 0 installs it as usual.\nImageBoard is the board the image is built for, when it is not the station's.",
+                    "type": "integer"
+                },
                 "exercise_confirm_timeout": {
                     "type": "boolean"
                 },
                 "expected_version": {
+                    "type": "string"
+                },
+                "image_board": {
                     "type": "string"
                 },
                 "preflight_only": {
@@ -13050,6 +13654,14 @@
                     "type": "boolean"
                 },
                 "require_offline": {
+                    "type": "boolean"
+                },
+                "serve_from": {
+                    "description": "ServeFrom names, as heard on the air, a station that runs this exact\nimage and sends it to the target itself; Graywolf only authorises.",
+                    "type": "string"
+                },
+                "unsigned": {
+                    "description": "Unsigned sends no manifest even when a signing key is installed: for\nimages built before signed manifests. A station that requires\nsignatures refuses such a transfer.",
                     "type": "boolean"
                 }
             }
@@ -13080,13 +13692,28 @@
                 "bridge": {
                     "type": "string"
                 },
+                "chain": {
+                    "description": "Chain lists further relays after Via, nearest first, towards the target.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.Hop"
+                    }
+                },
                 "has_route_secret": {
                     "type": "boolean"
+                },
+                "network_key_fingerprint": {
+                    "description": "NetworkKeyFingerprint identifies the network route key Graywolf offers\nfor every relayed route that has no key of its own.",
+                    "type": "string"
                 },
                 "normal": {
                     "$ref": "#/definitions/radioota.Profile"
                 },
                 "relay_recipient": {
+                    "type": "string"
+                },
+                "route_key_fingerprint": {
+                    "description": "RouteKeyFingerprint matches the fingerprint the iGate WebUI shows for its route key.",
                     "type": "string"
                 },
                 "route_secret": {
@@ -13102,6 +13729,46 @@
                     "$ref": "#/definitions/radioota.Profile"
                 },
                 "via": {
+                    "type": "string"
+                }
+            }
+        },
+        "radioota.SigningKey": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "type": "string"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "key_id": {
+                    "type": "integer"
+                },
+                "public_key": {
+                    "type": "string"
+                },
+                "seed": {
+                    "type": "string"
+                }
+            }
+        },
+        "radioota.SigningKeyInfo": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "type": "string"
+                },
+                "fingerprint": {
+                    "type": "string"
+                },
+                "key_id": {
+                    "type": "integer"
+                },
+                "present": {
+                    "type": "boolean"
+                },
+                "public_key": {
                     "type": "string"
                 }
             }
@@ -14089,6 +14756,32 @@
                 "wind_mph": {
                     "description": "WindSpeed is the sustained wind speed in miles per hour; nil when not reported.",
                     "type": "number"
+                }
+            }
+        },
+        "webapi.localRadioSFRequest": {
+            "type": "object",
+            "properties": {
+                "port": {
+                    "type": "string"
+                },
+                "rx_cr": {
+                    "type": "integer"
+                },
+                "rx_frequency_hz": {
+                    "type": "integer"
+                },
+                "rx_sf": {
+                    "type": "integer"
+                },
+                "tx_cr": {
+                    "type": "integer"
+                },
+                "tx_frequency_hz": {
+                    "type": "integer"
+                },
+                "tx_sf": {
+                    "type": "integer"
                 }
             }
         },
