@@ -2309,6 +2309,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tnc2/local-radio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read or set the local controller's LoRa spreading factors over USB */
+        post: operations["localRadioSF"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tx-timing": {
         parameters: {
             query?: never;
@@ -4206,6 +4223,12 @@ export interface components {
             total?: number;
             written?: number;
         };
+        "radioota.LocalSF": {
+            max_sf?: number;
+            min_sf?: number;
+            rx_sf?: number;
+            tx_sf?: number;
+        };
         "radioota.Options": {
             /**
              * @description DepotSlot 1 or 2 stores the image in that slot of the station's image
@@ -4647,6 +4670,11 @@ export interface components {
             wind_dir?: number;
             /** @description WindSpeed is the sustained wind speed in miles per hour; nil when not reported. */
             wind_mph?: number;
+        };
+        "webapi.localRadioSFRequest": {
+            port?: string;
+            rx_sf?: number;
+            tx_sf?: number;
         };
         "webapi.packetDTO": {
             /**
@@ -12573,6 +12601,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    localRadioSF: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description USB port and optional RX/TX spreading factors */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["webapi.localRadioSFRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.LocalSF"];
                 };
             };
         };

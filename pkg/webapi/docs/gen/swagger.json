@@ -9006,6 +9006,45 @@
                 }
             }
         },
+        "/tnc2/local-radio": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Read or set the local controller's LoRa spreading factors over USB",
+                "operationId": "localRadioSF",
+                "parameters": [
+                    {
+                        "description": "USB port and optional RX/TX spreading factors",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapi.localRadioSFRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.LocalSF"
+                        }
+                    }
+                }
+            }
+        },
         "/tx-timing": {
             "get": {
                 "security": [
@@ -13502,6 +13541,23 @@
                 }
             }
         },
+        "radioota.LocalSF": {
+            "type": "object",
+            "properties": {
+                "max_sf": {
+                    "type": "integer"
+                },
+                "min_sf": {
+                    "type": "integer"
+                },
+                "rx_sf": {
+                    "type": "integer"
+                },
+                "tx_sf": {
+                    "type": "integer"
+                }
+            }
+        },
         "radioota.Options": {
             "type": "object",
             "properties": {
@@ -14630,6 +14686,20 @@
                 "wind_mph": {
                     "description": "WindSpeed is the sustained wind speed in miles per hour; nil when not reported.",
                     "type": "number"
+                }
+            }
+        },
+        "webapi.localRadioSFRequest": {
+            "type": "object",
+            "properties": {
+                "port": {
+                    "type": "string"
+                },
+                "rx_sf": {
+                    "type": "integer"
+                },
+                "tx_sf": {
+                    "type": "integer"
                 }
             }
         },

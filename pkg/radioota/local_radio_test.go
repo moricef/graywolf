@@ -1,0 +1,78 @@
+package radioota
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+type localSFFake struct {
+	*fakeOTA
+	queries, saves              int
+	wrongStation, wrongReadback bool
+}
+
+func (p *localSFFake) Write(b []byte) (int, error) {
+	switch string(b) {
+	case "LOCALSF F4MLV-2 ?\n":
+		p.queries++
+		switch {
+		case p.wrongStation:
+			p.rx.WriteString("LOCALSF WRONG_STATION\n")
+		case p.saves == 0 || p.wrongReadback:
+			p.rx.WriteString("LOCALSF F4MLV-2 12 12 7 12\n")
+		default:
+			p.rx.WriteString("LOCALSF F4MLV-2 12 7 7 12\n")
+		}
+	case "LOCALSF F4MLV-2 12 7\n":
+		p.saves++
+		p.rx.WriteString("LOCALSF RESTARTING\n")
+	default:
+		panic("unexpected command " + string(b))
+	}
+	return len(b), nil
+}
+
+func TestLocalSFWritesOnlyAfterMatchingStationAndReadsBack(t *testing.T) {
+	for _, name := range []string{"change", "wrong station", "wrong readback", "range", "read"} {
+		t.Run(name, func(t *testing.T) {
+			p := &localSFFake{fakeOTA: newFakeOTA(0x54474732)}
+			want := &LocalSF{RX: 12, TX: 7}
+			var errorText string
+			expectedSaves := 1
+			switch name {
+			case "wrong station":
+				p.wrongStation = true
+				errorText = "not controller"
+				expectedSaves = 0
+			case "wrong readback":
+				p.wrongReadback = true
+				errorText = "requested RX/TX"
+			case "range":
+				want.TX = 5
+				errorText = "between 7 and 12"
+				expectedSaves = 0
+			case "read":
+				want = nil
+				expectedSaves = 0
+			}
+			got, err := localSF(context.Background(), "test", "F4MLV-2", want, func(string) (otaPort, error) { return p, nil }, p.clock)
+			if p.saves != expectedSaves || !p.closed {
+				t.Fatalf("writes=%d closed=%t", p.saves, p.closed)
+			}
+			if errorText != "" {
+				if err == nil || !strings.Contains(err.Error(), errorText) {
+					t.Fatalf("expected %q, got %v", errorText, err)
+				}
+				return
+			}
+			expectedTX := 7
+			if want == nil {
+				expectedTX = 12
+			}
+			if err != nil || got.RX != 12 || got.TX != expectedTX || p.queries != expectedSaves+1 {
+				t.Fatalf("state=%+v queries=%d err=%v", got, p.queries, err)
+			}
+		})
+	}
+}

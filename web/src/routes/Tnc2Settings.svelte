@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { Box, Button, Input, Select } from '@chrissnell/chonky-ui';
   import PageHeader from '../components/PageHeader.svelte';
+  import LocalRadioSF from '../components/LocalRadioSF.svelte';
 
   let config = $state({ tcp_address: '', serial_device: '', serial_baud: 115200, tx_transport: '', tx_source: '', tx_channel: 1, max_tx_bytes: 255 });
   let status = $state({ tcp_connected: false, serial_connected: false });
@@ -91,6 +92,7 @@
     <div class="actions"><Button variant="primary" type="submit" disabled={loading || saving}>{saving ? 'Saving…' : 'Save'}</Button>{#if saved}<span class="saved">Saved and applied.</span>{/if}</div>
   </Box>
 </form>
+<LocalRadioSF ports={serialPorts} />
 <Box title="Connection status"><div class="status"><span>TCP</span><strong class:connected={status.tcp_connected}>{status.tcp_connected ? 'Connected' : 'Disconnected'}</strong><span>Serial</span><strong class:connected={status.serial_connected}>{status.serial_connected ? 'Connected' : 'Disconnected'}</strong></div></Box>
 
 <style>

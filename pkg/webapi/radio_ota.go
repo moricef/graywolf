@@ -143,6 +143,7 @@ func (s *Server) otaBridgeConflict(r *http.Request, port string) error {
 	return nil
 }
 func (s *Server) registerRadioOTA(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/tnc2/local-radio", s.GuardRadioConfig(s.localRadioSF))
 	mux.HandleFunc("GET /api/radio-ota/{target}", s.getRadioOTA)
 	mux.HandleFunc("PUT /api/radio-ota/{target}/settings", s.saveRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/firmware", s.startRadioOTA)

@@ -73,6 +73,7 @@ func TestAuthGate_EveryRoute(t *testing.T) {
 		{http.MethodPost, "/api/tnc2/tx", `{}`},
 		{http.MethodGet, "/api/tnc2/config", ""},
 		{http.MethodPut, "/api/tnc2/config", `{}`},
+		{http.MethodPost, "/api/tnc2/local-radio", `{}`},
 
 		// PTT + TX timing
 		{http.MethodGet, "/api/ptt", ""},

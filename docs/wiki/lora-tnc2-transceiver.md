@@ -90,6 +90,25 @@ the incoming text record, so Graywolf's exact bytes-to-port guarantee does not
 imply byte-for-byte identity after the firmware's input processing for records
 with leading or trailing whitespace.
 
+## Local iGate spreading factors
+
+In **Settings → TNC2 → Local radio**, choose the USB console of Graywolf's
+configured station and select **Read radio**. The panel requires iGate
+firmware with the `LOCALSF` command. The controller checks its callsign
+before applying any change. An active OTA job or a port assigned to another
+radio interface blocks this operation.
+
+**Save SF** saves the two settings and restarts the controller. Graywolf
+reads them back over USB. **Restore RX … / TX …** returns to the original
+reading. The browser tab remembers this reading while moving between
+TNC2 settings and Messages. The controller keeps its saved factors across
+reboots. TNC2 over TCP reconnects after startup.
+
+With a remote station listening at SF7 and transmitting at SF12, set the
+local controller to RX SF12 and TX SF7. Send `CFG=CONFIRM` from Messages
+within the remote station's confirmation interval, then return the
+controller to the service profile when finished.
+
 ## Extended identity model
 
 The [LoRa APRS JSON protocol, section 3](https://github.com/moricef/LoRa_APRS_JSON_Protocol/blob/main/LORA_APRS_JSON_PROTOCOL.md#3-representation)
