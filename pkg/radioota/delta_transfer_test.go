@@ -88,6 +88,16 @@ func TestPatchRefusals(t *testing.T) {
 	}
 }
 
+// A slot that keeps a transfer signed with another manifest answers status 9.
+func TestPatchStorageOccupiedNamesTheRemedy(t *testing.T) {
+	p := newFakeOTA(0x484c5633)
+	p.patchRoom, p.fault = 0x1e0000, "storage-occupied"
+	_, _, err := patchTransfer(t, p, sha256.Sum256([]byte("running")))
+	if err == nil || !strings.Contains(err.Error(), "tick Discard the previous inactive candidate") || !deltaRefusal(err.Error()) || len(p.dataOffsets) != 0 {
+		t.Fatal(err, len(p.dataOffsets))
+	}
+}
+
 func TestPatchNotAppliedIsNeverActivated(t *testing.T) {
 	p := newFakeOTA(0x484c5633)
 	p.patchRoom, p.fault = 0x1e0000, "apply-failed"

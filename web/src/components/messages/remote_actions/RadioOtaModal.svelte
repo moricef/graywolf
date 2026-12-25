@@ -3,7 +3,7 @@
   import { untrack, tick } from 'svelte';
   import { rememberOtaDraft, otaDraft, discardOtaDraft, frequencyHz } from '../../../lib/remote_actions/radioOtaDrafts.js';
   import { Button, Input, Modal, Icon } from '@chrissnell/chonky-ui';
-  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, createOtaDelta, deltaManifestBytes, deltaText, deltaBlocker, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
+  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, createOtaDelta, deltaManifestBytes, deltaText, deltaBlocker, deltaSendBlocker, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
   let { open = $bindable(false), target, credential } = $props();
   // A prop getter can depend on the whole parent conversation object. Buffer
   // primitive identity/open values so replacing that object for an incoming
@@ -24,7 +24,7 @@
   // Operator signing key (public part); the seed stays in Graywolf and its export.
   let signing = $state(null), signingId = $state('1'), signingNotice = $state(''), keyImport = $state(null);
   const signs = $derived(!!signing?.present && !options.unsigned);
-  const deltaConflict = $derived(!!delta && (!signs || !!Number(options.depot_slot) || !!options.serve_from?.trim()));
+  const deltaConflict = $derived(delta ? deltaSendBlocker(options, !!signing?.present) : '');
   const deltaMissing = $derived(deltaBlocker({firmware, imageDetails, version:options.expected_version, versionTooLong, signingKey:!!signing?.present, unsigned:options.unsigned}));
   const versionTooLong = $derived(signs && options.expected_version.trim().length > manifestVersionMax);
   let frequencies = $state({normal:'',transfer:'',target_normal:''});
@@ -442,7 +442,7 @@
                 <Button variant="secondary" size="sm" disabled={busy || running || !!deltaMissing} onclick={createDelta}>Create patch</Button>
                 {#if deltaMissing}<p role="status">{deltaMissing}</p>{/if}
               {/if}
-              {#if deltaConflict}<p role="alert">Use the operator signing key, select the target application and leave Served by empty.</p>{/if}
+              {#if deltaConflict}<p role="alert">{deltaConflict}</p>{/if}
             </details>
             <label for="ota-serve-from">Served by (optional, as named on the air)</label>
             <Input id="ota-serve-from" bind:value={options.serve_from} maxlength={9} placeholder="FLGSTF" />
@@ -490,8 +490,8 @@
           {/if}
           {#if busy && pendingAction}<p role="status">{pendingAction}</p>{/if}
           <div class="buttons">
-            <Button variant="secondary" onclick={checkPreparation} disabled={deltaConflict || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
-            <Button onclick={start} disabled={deltaConflict || (delta && !delta.fits) || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>{delta ? 'Install patch' : 'Update firmware'}</Button>
+            <Button variant="secondary" onclick={checkPreparation} disabled={!!deltaConflict || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
+            <Button onclick={start} disabled={!!deltaConflict || (delta && !delta.fits) || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>{delta ? 'Install patch' : 'Update firmware'}</Button>
             {#if running}<Button variant="secondary" onclick={pause} disabled={!job.can_pause || busy}>Pause</Button>{/if}
             {#if running && job.serve_from}<Button variant="secondary" onclick={restartServer} disabled={busy}>Restart serving station</Button>{/if}
           </div>

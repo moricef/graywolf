@@ -210,6 +210,15 @@ test('patch creation names what is missing', async () => {
     assert.match(deltaBlocker({...ready, ...change}), text);
 });
 
+test('a patch that cannot be sent names the option to change', async () => {
+  const {deltaSendBlocker} = await import('./radioOta.js');
+  const ready = {unsigned:false, depot_slot:0, serve_from:''};
+  assert.equal(deltaSendBlocker(ready, true), '');
+  assert.match(deltaSendBlocker(ready, false), /signing key/);
+  for (const [change, text] of [[{unsigned:true}, /Untick Send unsigned/], [{depot_slot:1}, /Destination/], [{serve_from:'FLGSTF'}, /Served by/]])
+    assert.match(deltaSendBlocker({...ready, ...change}, true), text);
+});
+
 test('a created patch is sent by its base, with its storage slot on 8 MB boards', async () => {
   const {otaStartPath, otaPhase, manifestText} = await import('./radioOta.js');
   const query = (options, delta) => new URL(`http://x${otaStartPath('/ota', {expected_version:'new', ...options}, delta)}`).searchParams;

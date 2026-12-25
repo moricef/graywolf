@@ -133,6 +133,15 @@ export function deltaBlocker({firmware, imageDetails, version, versionTooLong, s
   return '';
 }
 
+// Why a created patch cannot be sent with the current options, or ''.
+export function deltaSendBlocker(options, signingKey) {
+  if (!signingKey) return 'Requires the operator signing key: create or restore it above.';
+  if (options.unsigned) return 'Untick Send unsigned: a patch must be signed.';
+  if (Number(options.depot_slot)) return 'Set Destination to Install and activate: a patch cannot be kept in the image depot.';
+  if (options.serve_from?.trim()) return 'Clear Served by: Graywolf sends the patch itself.';
+  return '';
+}
+
 export function deltaText(delta) {
   const size = `Patch: ${delta.patch_size} bytes, ${Math.round(100 * delta.patch_size / delta.image_size)}% of the ${delta.image_size}-byte image.`;
   if (!delta.fits) return `${size} It does not fit in the ${delta.room} bytes this board reserves: send the complete image.`;

@@ -133,6 +133,7 @@
 <tr><td>requires an operator-signed manifest</td><td>An unsigned image sent to a station that requires signatures.</td></tr>
 <tr><td>rejected the manifest signature</td><td>Invalid signature.</td></tr>
 <tr><td>does not match the signed manifest</td><td>Another image than the signed one, or a resume of a transfer signed with another manifest: tick <b>Discard the previous inactive candidate</b>.</td></tr>
+<tr><td>patch storage … already holds another transfer</td><td>The slot chosen for the patch holds another transfer: tick <b>Discard the previous inactive candidate</b> to replace it, or choose the other slot on an 8 MB board.</td></tr>
 <tr><td>built for another board</td><td>Image for another board model.</td></tr>
 <tr><td>cannot read its signing settings</td><td>The station’s signing settings are unreadable: no radio installation is possible. Install the key or the policy again on its WebUI.</td></tr>
 </table>

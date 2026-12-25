@@ -319,6 +319,10 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			}
 			p.manifestReady = true
 		case 15:
+			if p.fault == "storage-occupied" {
+				p.reply(op, 9, offset, nil)
+				return len(b), nil
+			}
 			p.startsSigned = append(p.startsSigned, p.manifestReady)
 			p.manifestCount++
 			p.startDepots = append(p.startDepots, p.depot)

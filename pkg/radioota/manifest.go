@@ -429,6 +429,10 @@ func manifestStatusText(status byte) string {
 
 func sha256Sum(b []byte) [32]byte { return sha256.Sum256(b) }
 
+// The candidate was checked against its manifest before sending, so a mismatch
+// (or BUSY) on a patch means that its storage already holds another transfer.
+const patchStorageOccupied = "the patch storage of this station already holds another transfer: tick Discard the previous inactive candidate to replace it, or choose the other slot on an 8 MB board"
+
 // manifestRefusal turns an engine error carrying a station's signed-manifest
 // refusal (statuses 6-12) into the operator text; "" for other errors.
 func manifestRefusal(err string) string {
