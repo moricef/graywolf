@@ -36,6 +36,7 @@ const (
 	opDepotSelect    byte = 41
 	opDepotStatus    byte = 42
 	opDeltaStatus    byte = 44
+	opDeltaApply     byte = 45
 )
 
 var otaPrefix = []byte{0x3c, 0xff, 0x7e, 2}
@@ -81,6 +82,10 @@ type radioReply struct {
 	// Room for a patch in bytes (DELTA_STATUS), 0 when the board has none.
 	HasPatchRoom bool
 	PatchRoom    uint32
+	// Reconstruction from the patch (DELTA_APPLY): state, image bytes written.
+	HasApply   bool
+	ApplyState byte
+	ApplyBytes uint32
 }
 
 // DepotInventory is a station's image depot (DEPOT_STATUS). Available is
@@ -121,6 +126,13 @@ type serveState struct {
 const (
 	serveDone   = 5
 	serveFailed = 6
+)
+
+// States of DELTA_APPLY.
+const (
+	applyRunning = 1
+	applyDone    = 2
+	applyFailed  = 3
 )
 
 func decodeReply(key []byte, source, target string, b []byte) (radioReply, error) {
@@ -167,6 +179,14 @@ func decodeReply(key []byte, source, target string, b []byte) (radioReply, error
 			inv.Slots = append(inv.Slots, slot)
 		}
 		r.Depot = inv
+	case opDeltaApply:
+		if r.Status != 0 {
+			return r, nil
+		}
+		if len(p) != 11 || p[6] > applyFailed {
+			return r, errors.New("invalid patch progress")
+		}
+		r.HasApply, r.ApplyState, r.ApplyBytes = true, p[6], binary.BigEndian.Uint32(p[7:11])
 	case opDeltaStatus:
 		if r.Status != 0 {
 			return r, nil // older firmware refuses it with its boot status

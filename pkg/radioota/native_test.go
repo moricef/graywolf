@@ -71,6 +71,8 @@ type fakeOTA struct {
 	patchRoom                  uint32
 	patchImage                 uint32 // image size announced with a patch
 	startDepots                []int  // slot addressed by each WINDOW_START
+	applyPolls                 int
+	activateOffset             uint32
 	// Signed manifests: capability, refusal status, manifests received, and
 	// for each WINDOW_START whether a verified manifest preceded it.
 	signing         bool
@@ -143,7 +145,7 @@ func (p *fakeOTA) reply(op, status byte, offset uint32, body []byte) {
 		payload = binary.BigEndian.AppendUint32(payload, mask)
 	case 14:
 		payload = append(payload, 0, 0, 0)
-	case opDepotStatus, opDeltaStatus:
+	case opDepotStatus, opDeltaStatus, opDeltaApply:
 		payload = append(payload, body...)
 	default:
 		pending := byte(0)
@@ -262,6 +264,25 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			copy(slot[9:41], bytes.Repeat([]byte{0x87}, 32))
 			p.reply(op, 0, offset, body)
 			return len(b), nil
+		case opDeltaApply:
+			if p.fault == "apply-failed" {
+				p.reply(op, 4, offset, []byte{3, 0, 0, 0, 0})
+				return len(b), nil
+			}
+			if offset != uint32(len(p.received)) || p.committed != offset {
+				return 0, errors.New("patch applied before it is complete")
+			}
+			p.applyPolls++
+			if p.fault == "apply-lost" && p.applyPolls == 2 {
+				return len(b), nil
+			}
+			state := binary.BigEndian.AppendUint32([]byte{1}, uint32(p.applyPolls)*4096)
+			if p.applyPolls == 4 {
+				state = binary.BigEndian.AppendUint32([]byte{2}, p.patchImage)
+				p.depot = 0
+			}
+			p.reply(op, 0, offset, state)
+			return len(b), nil
 		case opDeltaStatus:
 			if p.fault == "no-delta" {
 				p.reply(op, 1, offset, make([]byte, 48-6)) // boot status, as older firmware
@@ -360,6 +381,13 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return 0, errors.New("image verification failed")
 			}
 		case 19, 10:
+			p.activateOffset = offset
+			if p.patchImage != 0 {
+				if op == 19 && p.applyPolls < 4 {
+					return 0, errors.New("activated before the image was rebuilt")
+				}
+				p.sha = sha256.Sum256(p.image)
+			}
 			p.running = 0x1f0000
 			p.boot = p.running
 			p.pending = true

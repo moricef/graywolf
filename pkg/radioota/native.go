@@ -59,7 +59,7 @@ type nativeEngine struct {
 	// Operator-signed manifest sent before each WINDOW_START, or nil.
 	signedManifest []byte
 	// Patch sent instead of the image, with its signed base, or nil. The
-	// station keeps it in its patch area; it is not applied by this engine.
+	// station rebuilds the image from it in its inactive application slot.
 	patch     []byte
 	patchBase *Manifest
 }
@@ -501,6 +501,50 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	return result, nil
 }
 
+// applyPatch has the station rebuild the image, which it does in short steps
+// while still answering. The first request starts it; the same request then
+// reports the progress, so a lost answer changes nothing.
+func (e *nativeEngine) applyPatch(imageBytes uint32) error {
+	started := e.clock.Now()
+	last := uint32(0)
+	for {
+		r, err := e.request(opDeltaApply, uint32(len(e.patch)), nil, 12*time.Second, 8)
+		var refused *protocolError
+		if errors.As(err, &refused) {
+			switch refused.Status {
+			case 4:
+				return errors.New("the station could not rebuild the signed image from the patch; nothing was activated. Use the complete image")
+			case 5:
+				return errors.New("the station keeps another interrupted update in its inactive slot: discard it to continue")
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if !r.HasApply || r.ApplyBytes > imageBytes {
+			return errors.New("invalid patch progress")
+		}
+		switch r.ApplyState {
+		case applyDone:
+			e.emit("delta_applied", map[string]any{"bytes": imageBytes, "elapsed_s": e.clock.Now().Sub(started).Seconds()})
+			return nil
+		case applyRunning:
+			if r.ApplyBytes != last {
+				last = r.ApplyBytes
+				e.emit("delta_progress", map[string]any{"written": last, "total": imageBytes})
+			}
+		default:
+			return errors.New("the station stopped rebuilding the image; nothing was activated")
+		}
+		if e.clock.Now().Sub(started) > 10*time.Minute {
+			return errors.New("the station did not finish rebuilding the image; nothing was activated")
+		}
+		if err = e.wait(2 * time.Second); err != nil {
+			return err
+		}
+	}
+}
+
 // controllerServiceWait covers a controller sending its telemetry description,
 // beacon and queued SF12 traffic without reading its console.
 const controllerServiceWait = 45 * time.Second
@@ -744,16 +788,20 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	if proof.Running != before.Running || proof.Boot != before.Boot {
 		return errors.New("boot partition changed before activation")
 	}
+	transferred := uint32(len(image))
+	if e.patch != nil {
+		transferred = uint32(len(e.patch))
+		e.emit("delta_stored", map[string]any{"slot": e.depotSlot + 1, "sha256": shaText, "bytes": len(e.patch)})
+		if err = e.applyPatch(uint32(len(image))); err != nil {
+			return err
+		}
+	}
 	if e.serveFrom == "" {
 		if err = e.returnNormal(); err != nil {
 			return err
 		}
 	}
-	if e.patch != nil {
-		e.emit("delta_stored", map[string]any{"slot": e.depotSlot + 1, "sha256": shaText, "bytes": len(e.patch)})
-		return nil
-	}
-	if e.depotSlot >= 0 {
+	if e.depotSlot >= 0 && e.patch == nil {
 		e.emit("depot_stored", map[string]any{"slot": e.depotSlot + 1, "sha256": shaText, "bytes": len(image), "board_id": e.boardID})
 		return nil
 	}
@@ -762,7 +810,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	}
 	e.activationStarted = true
 	e.emit("activation_starting", nil)
-	_, err = e.request(opWindowActivate, uint32(len(image)), nil, e.normalTimeout, 3)
+	_, err = e.request(opWindowActivate, transferred, nil, e.normalTimeout, 3)
 	if err != nil && !errors.Is(err, errRadioTimeout) {
 		return err
 	}

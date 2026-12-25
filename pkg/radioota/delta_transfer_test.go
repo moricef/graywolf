@@ -31,9 +31,9 @@ func patchTransfer(t *testing.T, p *fakeOTA, base [32]byte) (string, []byte, err
 	return out.String(), patch, err
 }
 
-func TestPatchStoredAndNeverActivated(t *testing.T) {
+func TestPatchAppliedThenActivated(t *testing.T) {
 	// "query-timeout" loses the link: the slot must be selected again.
-	for _, fault := range []string{"", "hole", "query-timeout"} {
+	for _, fault := range []string{"", "hole", "query-timeout", "apply-lost"} {
 		t.Run(fault, func(t *testing.T) {
 			p := newFakeOTA(0x484c5633)
 			p.patchRoom, p.fault = 0x1e0000, fault
@@ -52,8 +52,13 @@ func TestPatchStoredAndNeverActivated(t *testing.T) {
 			if fault == "query-timeout" && len(p.startDepots) < 2 {
 				t.Fatal("no link recovery exercised")
 			}
-			if p.pending || p.running != 0x10000 || bytes.IndexByte(p.ops, opWindowActivate) >= 0 {
-				t.Fatal("a stored patch must not activate anything")
+			for _, event := range []string{"delta_progress", "delta_applied", "radio_confirmed", "post_install_verified"} {
+				if !strings.Contains(out, `"event":"`+event+`"`) {
+					t.Fatal("missing", event, out)
+				}
+			}
+			if p.pending || p.running == 0x10000 || p.activateOffset != uint32(len(patch)) {
+				t.Fatal("rebuilt image not activated and confirmed", p.running, p.activateOffset)
 			}
 		})
 	}
@@ -80,5 +85,14 @@ func TestPatchRefusals(t *testing.T) {
 				t.Fatal(err, p.manifestCount, len(p.dataOffsets))
 			}
 		})
+	}
+}
+
+func TestPatchNotAppliedIsNeverActivated(t *testing.T) {
+	p := newFakeOTA(0x484c5633)
+	p.patchRoom, p.fault = 0x1e0000, "apply-failed"
+	_, _, err := patchTransfer(t, p, sha256.Sum256([]byte("running")))
+	if err == nil || !strings.Contains(err.Error(), "could not rebuild") || p.running != 0x10000 || bytes.IndexByte(p.ops, opWindowActivate) >= 0 {
+		t.Fatal(err, p.ops)
 	}
 }
