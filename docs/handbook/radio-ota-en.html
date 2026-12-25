@@ -138,7 +138,7 @@
 <tr><td>cannot read its signing settings</td><td>The station’s signing settings are unreadable: no radio installation is possible. Install the key or the policy again on its WebUI.</td></tr>
 </table>
 <h3>Updating with a delta patch</h3>
-<p>Graywolf sends only the differences between the firmware the station runs and the new one. The station rebuilds the complete image, checks its signed SHA-256, then activates it with the same rollback as a complete image. This needs the operator signing key and, on the station, firmware able to apply patches. The published OTA2.4 is not: the first update to such firmware uses the complete image.</p>
+<p>Graywolf sends only the differences between the firmware the station runs and the new one. The station rebuilds the complete image, checks its signed SHA-256, then activates it with the same rollback as a complete image. This needs the operator signing key and, on the station, firmware able to apply patches. OTA2.6 or later is required: the first update to such firmware uses the complete image.</p>
 <ol>
 <li>Select the new firmware and its expected version, then open <b>Delta update: send a patch</b>.</li>
 <li>Click <b>Create patch</b>. Graywolf uses the image the station reported in its last attempt and finds it among the files it already sent. If it does not have that image, select the file of the firmware the station runs.</li>

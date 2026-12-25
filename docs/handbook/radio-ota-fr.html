@@ -138,7 +138,7 @@
 <tr><td>cannot read its signing settings</td><td>Réglages de signature illisibles sur la station : aucune installation radio possible. Réinstaller la clé ou la politique sur sa WebUI.</td></tr>
 </table>
 <h3>Mettre à jour avec un correctif différentiel</h3>
-<p>Graywolf envoie seulement les différences entre le firmware que la station exécute et le nouveau. La station reconstruit l’image complète, contrôle son SHA-256 signé, puis l’active avec le même retour arrière qu’une image complète. Il faut la clé de signature de l’opérateur et, sur la station, un firmware qui sait appliquer les correctifs. L’OTA2.4 publiée ne le sait pas : la première mise à jour vers un tel firmware se fait avec l’image complète.</p>
+<p>Graywolf envoie seulement les différences entre le firmware que la station exécute et le nouveau. La station reconstruit l’image complète, contrôle son SHA-256 signé, puis l’active avec le même retour arrière qu’une image complète. Il faut la clé de signature de l’opérateur et, sur la station, un firmware qui sait appliquer les correctifs. Il faut l’OTA2.6 ou une version ultérieure : la première mise à jour vers un tel firmware se fait avec l’image complète.</p>
 <ol>
 <li>Choisir le nouveau firmware et sa version attendue, puis ouvrir <b>Delta update: send a patch</b>.</li>
 <li>Cliquer sur <b>Create patch</b>. Graywolf part de l’image que la station a annoncée lors de sa dernière tentative et la retrouve parmi les fichiers déjà envoyés. S’il ne l’a pas, choisir le fichier du firmware que la station exécute.</li>
