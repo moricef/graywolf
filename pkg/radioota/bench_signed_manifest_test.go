@@ -172,7 +172,16 @@ func (p *proxy) Write(b []byte) (int, error) {
 		return p.otaPort.Write(b)
 	}
 	raw, err := hex.DecodeString(strings.TrimPrefix(line, "TX "))
-	if err != nil || len(raw) < 51 || !bytes.Equal(raw[:4], otaPrefix) {
+	if err != nil {
+		return p.otaPort.Write(b)
+	}
+	// Frame for a relay: watch the inner command. It is not rewritten, since
+	// the envelope has its own key.
+	routed := len(raw) >= 80 && bytes.Equal(raw[:4], []byte{0x3c, 0xff, 0x7d, 1})
+	if routed {
+		raw = raw[13 : len(raw)-16]
+	}
+	if len(raw) < 51 || !bytes.Equal(raw[:4], otaPrefix) {
 		return p.otaPort.Write(b)
 	}
 	op, offset := raw[4], binary.BigEndian.Uint32(raw[13:17])
@@ -181,7 +190,7 @@ func (p *proxy) Write(b []byte) (int, error) {
 			return 0, err
 		}
 	}
-	if p.tamper != nil {
+	if p.tamper != nil && !routed {
 		payload := raw[35 : len(raw)-16]
 		if newOp, changed := p.tamper(op, append([]byte{}, payload...)); changed != nil {
 			frame := append(append([]byte{}, raw[:35]...), changed...)
@@ -209,6 +218,7 @@ type bench struct {
 	counter  string
 	profiles string
 	sessions int
+	signer   CommandSigner // for --prepare-route
 }
 
 func (b *bench) image(seed int64, pages int) []byte {
@@ -273,7 +283,7 @@ func (b *bench) runTo(signed string, key []byte, con *console, name string, img,
 	b.sessions++
 	n := con.mark()
 	var out bytes.Buffer
-	err = runNative(args, &out, open, wallClock{})
+	err = runNative(args, &out, open, wallClock{}, preparationConfig{Signer: b.signer})
 	os.WriteFile(filepath.Join(dir, "engine.out"), out.Bytes(), 0600)
 	time.Sleep(2 * time.Second) // last console lines
 	st := con.statuses(n)

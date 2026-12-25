@@ -2,7 +2,7 @@
 
 package radioota
 
-// Radio bench of the delta update (steps 3 and 4 of the plan): GENATX (F4MLV-15,
+// Radio bench of the delta update (steps 3 to 5 of the plan): GENATX (F4MLV-15,
 // Heltec V3) runs OTA_BENCH_BASE and receives the patch to OTA_BENCH_IMAGE in
 // depot slot 1. Run as root, Graywolf stopped or idle:
 //
@@ -11,6 +11,7 @@ package radioota
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/chrissnell/graywolf/pkg/configstore"
 	"github.com/chrissnell/graywolf/pkg/otadelta"
+	"github.com/chrissnell/graywolf/pkg/remoteactions"
 )
 
 type deltaBench struct {
@@ -222,6 +224,138 @@ func TestBenchDeltaApply(t *testing.T) {
 	}
 	for _, event := range []string{"delta_applied", "confirmation_timeout_rollback", "radio_confirmed", "post_install_verified"} {
 		if !strings.Contains(d.events("3-installed"), `"event":"`+event+`"`) {
+			t.Error("missing event", event)
+		}
+	}
+}
+
+// TestBenchDeltaRelay: step 5. BALEST (F4MLV-16, TTGO with table P2) runs
+// OTA_BENCH_BASE from app0 and stores the patch in its delta0 partition; every
+// frame goes through GENATX (F4MLV-15).
+func TestBenchDeltaRelay(t *testing.T) {
+	dir, version := os.Getenv("OTA_BENCH_DIR"), os.Getenv("OTA_BENCH_VERSION")
+	read := func(name string) []byte {
+		b, err := os.ReadFile(os.Getenv(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	base, image := read("OTA_BENCH_BASE"), read("OTA_BENCH_IMAGE")
+	const ttgo = 0x54474732
+	s := New(benchRoot, nil)
+	signing, ok, err := s.signingKey()
+	if err != nil || !ok {
+		t.Fatal("no signing key", err)
+	}
+	priv, err := signing.private()
+	must(err)
+	raw, err := otadelta.Create(base, image)
+	must(err)
+	patch, err := otadelta.Pack(raw)
+	must(err)
+	manifest, err := SignManifest(Manifest{KeyID: signing.KeyID, Board: ttgo, Size: uint32(len(image)), SHA256: sha256.Sum256(image), Delta: true,
+		BaseSHA256: sha256.Sum256(base), Issued: uint32(time.Now().Unix()), Version: version}, priv)
+	must(err)
+	cfg, err := s.Settings(benchTarget)
+	if err != nil || cfg.Via != "F4MLV-15" || cfg.RelayRecipient != "GENATX" || len(cfg.Chain) != 0 {
+		t.Fatalf("unexpected route: via=%q relay=%q %v", cfg.Via, cfg.RelayRecipient, err)
+	}
+	secret, err := s.RevealRouteKey(benchTarget)
+	must(err)
+	store, err := configstore.Open(benchDB)
+	must(err)
+	commands := remoteactions.NewCommandCredentialStore(store.DB())
+	profiles, _ := json.Marshal(struct {
+		Normal   Profile `json:"normal"`
+		Transfer Profile `json:"transfer"`
+	}{cfg.Normal, cfg.Transfer})
+	key := credential(t, store, benchTarget, benchSigned)
+	b := &bench{t: t, dir: dir, cfg: cfg, key: key, counter: filepath.Join(dir, "counter"), profiles: filepath.Join(dir, "profiles.json")}
+	patchPath, routePath := filepath.Join(dir, "patch.bin"), filepath.Join(dir, "route.key")
+	must(os.WriteFile(b.profiles, profiles, 0600))
+	must(os.WriteFile(patchPath, patch, 0600))
+	must(os.WriteFile(routePath, []byte(secret), 0600))
+	b.signer = func(rf, signed, controller, command string) (string, uint64, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return commands.ReserveEnvelope(ctx, rf, controller, command)
+	}
+	t.Logf("patch %d bytes, image %d", len(patch), len(image))
+	b.console = openConsole(t, dir)
+	genatx := openConsoleAt(t, dir, genatxConsole, "genatx-console.log")
+	reset := func(c *console) {
+		_ = c.port.SetRTS(true)
+		time.Sleep(100 * time.Millisecond)
+		_ = c.port.SetRTS(false)
+	}
+	extra := []string{"--depot-slot", "0", "--delta-patch", patchPath, "--expected-version", version, "--via", cfg.Via, "--route-key-file", routePath,
+		"--prepare-route", "--recipient", benchTarget, "--relay-recipient", cfg.RelayRecipient}
+	events := func(name string) string {
+		out, _ := os.ReadFile(filepath.Join(dir, name, "engine.out"))
+		return string(out)
+	}
+
+	// 1. The relay restarts during the transfer: the engine recovers by itself.
+	// Then the target restarts while it rebuilds the image.
+	stop := errors.New("bench reset")
+	lost, asked, mark := false, 0, 0
+	err, _ = b.run("1-link-lost", image, manifest, ttgo, append([]string{"--replace-existing"}, extra...), nil, func(op byte, offset uint32) error {
+		if op == opWindowData && offset >= 10*4096 && !lost {
+			lost = true
+			reset(genatx)
+		}
+		if op == opDeltaApply {
+			if asked++; asked == 3 {
+				mark = b.console.mark()
+				reset(b.console)
+				return stop
+			}
+		}
+		return nil
+	})
+	if !errors.Is(err, stop) || !lost {
+		t.Fatal("transfer:", err)
+	}
+	for _, event := range []string{"link_lost", "delta_stored"} {
+		if !strings.Contains(events("1-link-lost"), `"event":"`+event+`"`) {
+			t.Error("missing event", event)
+		}
+	}
+	ready := ""
+	for end := time.Now().Add(40 * time.Second); ready == "" && time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		for _, l := range b.console.since(mark) {
+			if strings.HasPrefix(l, "[RFOTA] Ready") {
+				ready = l
+			}
+		}
+	}
+	if !strings.Contains(ready, "running=app0 pending=0") {
+		t.Fatalf("after the reset: %q", ready)
+	}
+
+	// 2. Same patch, no block sent again; rollback, reactivation, confirmation.
+	blocks := 0
+	err, _ = b.run("2-installed", image, manifest, ttgo, append([]string{"--exercise-confirm-timeout"}, extra...), nil, func(op byte, _ uint32) error {
+		if op == opWindowData {
+			blocks++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal("install:", err)
+	}
+	if blocks != 0 {
+		t.Errorf("%d blocks sent again", blocks)
+	}
+	for _, event := range []string{"delta_applied", "confirmation_timeout_rollback", "radio_confirmed", "post_install_verified"} {
+		if !strings.Contains(events("2-installed"), `"event":"`+event+`"`) {
 			t.Error("missing event", event)
 		}
 	}
