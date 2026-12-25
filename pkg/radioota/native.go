@@ -58,6 +58,10 @@ type nativeEngine struct {
 	discardDepot bool
 	// Operator-signed manifest sent before each WINDOW_START, or nil.
 	signedManifest []byte
+	// Patch sent instead of the image, with its signed base, or nil. The
+	// station keeps it in its patch area; it is not applied by this engine.
+	patch     []byte
+	patchBase *Manifest
 }
 
 // sendSignedManifest precedes WINDOW_START, including after a link recovery:
@@ -382,6 +386,14 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	binary.BigEndian.PutUint32(manifest[:4], uint32(len(image)))
 	copy(manifest[4:36], sha[:])
 	binary.BigEndian.PutUint32(manifest[36:], e.boardID)
+	if e.patch != nil {
+		// 128-byte blocks, coding 2: a patch; the size and SHA-256 of the image
+		// it rebuilds come from the signed manifest.
+		binary.BigEndian.PutUint32(manifest[:4], uint32(len(e.patch)))
+		manifest = append(manifest, 0, 128, 2)
+		manifest = binary.BigEndian.AppendUint32(manifest, uint32(len(image)))
+		image = e.patch
+	}
 	if err := e.sendSignedManifest(); err != nil {
 		return radioReply{}, err
 	}
@@ -450,6 +462,12 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 			e.emit("link_lost", map[string]any{"durable": position, "recovery": recoveries})
 			if err = e.recover(); err != nil {
 				return radioReply{}, err
+			}
+			// The new session addresses the application slot again.
+			if e.depotSlot >= 0 {
+				if _, err = e.request(opDepotSelect, 0, []byte{byte(e.depotSlot)}, 0, 8); err != nil {
+					return radioReply{}, err
+				}
 			}
 			if err = e.sendSignedManifest(); err != nil {
 				return radioReply{}, err
@@ -670,6 +688,23 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 			return err
 		}
 	}
+	if e.patch != nil {
+		if err = e.patchBase.checkRunningBase(before); err != nil {
+			return err
+		}
+		room, err := e.request(opDeltaStatus, 0, nil, e.normalTimeout, 8)
+		var refused *protocolError
+		if errors.As(err, &refused) && (refused.Status == 1 || refused.Status == 2) || err == nil && room.PatchRoom == 0 {
+			return errors.New("this station cannot receive a patch (older firmware, or no patch area in its partition table): use the complete image")
+		}
+		if err != nil {
+			return err
+		}
+		if uint32(len(e.patch)) > room.PatchRoom {
+			return fmt.Errorf("the patch (%d bytes) exceeds the %d bytes this station can hold: use the complete image", len(e.patch), room.PatchRoom)
+		}
+		e.emit("delta_ready", map[string]any{"patch_bytes": len(e.patch), "room": room.PatchRoom, "base_sha": before.ImageSHA})
+	}
 	if e.depotSlot >= 0 {
 		// The next manifest goes to the depot slot; the image is never installed.
 		selector := byte(e.depotSlot)
@@ -713,6 +748,10 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		if err = e.returnNormal(); err != nil {
 			return err
 		}
+	}
+	if e.patch != nil {
+		e.emit("delta_stored", map[string]any{"slot": e.depotSlot + 1, "sha256": shaText, "bytes": len(e.patch)})
+		return nil
 	}
 	if e.depotSlot >= 0 {
 		e.emit("depot_stored", map[string]any{"slot": e.depotSlot + 1, "sha256": shaText, "bytes": len(image), "board_id": e.boardID})
@@ -851,6 +890,8 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	fs.StringVar(&relayKeyFile, "relay-key-file", "", "")
 	var serveFrom, serveAddress, serveKeyFile, manifestPath string
 	fs.StringVar(&manifestPath, "manifest", "", "")
+	var patchPath string
+	fs.StringVar(&patchPath, "delta-patch", "", "")
 	depotSlot := -1
 	fs.IntVar(&depotSlot, "depot-slot", -1, "")
 	fs.StringVar(&serveFrom, "serve-from", "", "")
@@ -972,7 +1013,19 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	if len(image) < 256 || len(image) > MaxImage {
 		return errors.New("invalid firmware size")
 	}
-	var signed []byte
+	var signed, patch []byte
+	var patchBase *Manifest
+	if patchPath != "" {
+		if manifestPath == "" || depotSlot < 0 || serveFrom != "" || preflightOnly {
+			return errors.New("a patch needs its signed manifest and a storage slot, and is sent by this controller")
+		}
+		if patch, err = os.ReadFile(patchPath); err != nil {
+			return err
+		}
+		if len(patch) == 0 || len(patch) >= len(image) {
+			return errors.New("invalid patch size")
+		}
+	}
 	if manifestPath != "" {
 		if signed, err = os.ReadFile(manifestPath); err != nil {
 			return err
@@ -981,8 +1034,11 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 		if err != nil {
 			return fmt.Errorf("signed manifest: %w", err)
 		}
+		if m.Delta != (patch != nil) {
+			return errors.New("a delta manifest goes with its patch, and a patch with its delta manifest")
+		}
 		if m.Delta {
-			return errors.New("delta transfer is unsupported: check the signed base during preparation only")
+			patchBase = &m
 		}
 		if m.Board != uint32(board) || m.Size != uint32(len(image)) || m.SHA256 != sha256.Sum256(image) {
 			return errors.New("the signed manifest does not describe the selected image and board")
@@ -1028,7 +1084,7 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 		return errors.New("depot slot must be 1 or 2")
 	}
 	e.depotSlot, e.discardDepot = depotSlot, depotSlot >= 0 && opts.ReplaceExisting
-	e.signedManifest = signed
+	e.signedManifest, e.patch, e.patchBase = signed, patch, patchBase
 	defer func() {
 		closeErr := e.close()
 		retErr = errors.Join(retErr, closeErr)

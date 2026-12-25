@@ -68,6 +68,9 @@ type fakeOTA struct {
 	pauseFile                  string
 	depot                      int // selected depot slot + 1, 0 for the application slot
 	depotBoard                 uint32
+	patchRoom                  uint32
+	patchImage                 uint32 // image size announced with a patch
+	startDepots                []int  // slot addressed by each WINDOW_START
 	// Signed manifests: capability, refusal status, manifests received, and
 	// for each WINDOW_START whether a verified manifest preceded it.
 	signing         bool
@@ -140,7 +143,7 @@ func (p *fakeOTA) reply(op, status byte, offset uint32, body []byte) {
 		payload = binary.BigEndian.AppendUint32(payload, mask)
 	case 14:
 		payload = append(payload, 0, 0, 0)
-	case opDepotStatus:
+	case opDepotStatus, opDeltaStatus:
 		payload = append(payload, body...)
 	default:
 		pending := byte(0)
@@ -234,6 +237,7 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			}
 			first := p.lastCounter == 0
 			p.manifestReady = false // a new session forgets the verified manifest
+			p.depot = 0             // and addresses the application slot
 			p.lastCounter = offset
 			p.nonce[0]++
 			p.nonce[7] = 99
@@ -257,6 +261,13 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			binary.BigEndian.PutUint32(slot[5:9], 0x54474732)
 			copy(slot[9:41], bytes.Repeat([]byte{0x87}, 32))
 			p.reply(op, 0, offset, body)
+			return len(b), nil
+		case opDeltaStatus:
+			if p.fault == "no-delta" {
+				p.reply(op, 1, offset, make([]byte, 48-6)) // boot status, as older firmware
+				return len(b), nil
+			}
+			p.reply(op, 0, offset, binary.BigEndian.AppendUint32([]byte{1}, p.patchRoom))
 			return len(b), nil
 		case opDepotSelect:
 			if p.fault == "no-depot" {
@@ -289,6 +300,11 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 		case 15:
 			p.startsSigned = append(p.startsSigned, p.manifestReady)
 			p.manifestCount++
+			p.startDepots = append(p.startDepots, p.depot)
+			if p.depot != 0 && len(payload) == 47 && bytes.Equal(payload[40:43], []byte{0, 128, 2}) {
+				p.patchImage = binary.BigEndian.Uint32(payload[43:47])
+				payload = payload[:40]
+			}
 			if p.depot != 0 {
 				p.depotBoard = binary.BigEndian.Uint32(payload[36:40])
 			}
@@ -296,7 +312,9 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				p.reply(op, 1, offset, nil)
 				return len(b), nil
 			}
-			copy(p.sha[:], payload[4:36])
+			if p.patchImage == 0 { // a patch does not change what the station reports
+				copy(p.sha[:], payload[4:36])
+			}
 			size := binary.BigEndian.Uint32(payload[:4])
 			if len(p.received) == 0 {
 				p.received = make([]byte, size)
@@ -338,7 +356,7 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return len(b), nil
 			}
 		case 18:
-			if sha256.Sum256(p.received) != p.sha || p.committed != uint32(len(p.received)) {
+			if p.patchImage == 0 && sha256.Sum256(p.received) != p.sha || p.committed != uint32(len(p.received)) {
 				return 0, errors.New("image verification failed")
 			}
 		case 19, 10:

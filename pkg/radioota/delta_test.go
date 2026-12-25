@@ -76,7 +76,7 @@ func TestDeltaSignatureAndCandidateBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := runNative(append(p.args(t, false), "--manifest", path), &bytes.Buffer{}, func(string) (otaPort, error) { t.Fatal("opened USB for delta transfer"); return nil, nil }, p.clock)
-	if err == nil || !strings.Contains(err.Error(), "delta transfer") {
+	if err == nil || !strings.Contains(err.Error(), "goes with its patch") {
 		t.Fatalf("transfer: %v", err)
 	}
 }

@@ -35,6 +35,7 @@ const (
 	opRestart        byte = 40
 	opDepotSelect    byte = 41
 	opDepotStatus    byte = 42
+	opDeltaStatus    byte = 44
 )
 
 var otaPrefix = []byte{0x3c, 0xff, 0x7e, 2}
@@ -77,6 +78,9 @@ type radioReply struct {
 	Radio                      *radioState
 	Serve                      *serveState
 	Depot                      *DepotInventory
+	// Room for a patch in bytes (DELTA_STATUS), 0 when the board has none.
+	HasPatchRoom bool
+	PatchRoom    uint32
 }
 
 // DepotInventory is a station's image depot (DEPOT_STATUS). Available is
@@ -163,6 +167,15 @@ func decodeReply(key []byte, source, target string, b []byte) (radioReply, error
 			inv.Slots = append(inv.Slots, slot)
 		}
 		r.Depot = inv
+	case opDeltaStatus:
+		if r.Status != 0 {
+			return r, nil // older firmware refuses it with its boot status
+		}
+		if len(p) != 11 || p[6] != 1 {
+			return r, errors.New("unsupported delta status")
+		}
+		r.HasPatchRoom = true
+		r.PatchRoom = binary.BigEndian.Uint32(p[7:11])
 	case opNetwork:
 		if len(p) != 9 || p[6] > 3 || p[7] > 1 || p[8] > 1 {
 			return r, errors.New("invalid network status")

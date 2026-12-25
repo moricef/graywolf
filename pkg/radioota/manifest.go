@@ -406,7 +406,7 @@ func (s *Service) signedManifest(image []byte, board uint32, version string, now
 	return b, write(path, b)
 }
 
-// manifestStatusText explains the firmware statuses 6–11.
+// manifestStatusText explains the firmware statuses 6–12.
 func manifestStatusText(status byte) string {
 	switch status {
 	case 6:
@@ -421,6 +421,8 @@ func manifestStatusText(status byte) string {
 		return "the station does not accept this manifest (format or delta package)"
 	case 11:
 		return "the signed image is built for another board"
+	case 12:
+		return "the station does not run the base image of this patch: use the complete image"
 	}
 	return ""
 }
@@ -428,9 +430,9 @@ func manifestStatusText(status byte) string {
 func sha256Sum(b []byte) [32]byte { return sha256.Sum256(b) }
 
 // manifestRefusal turns an engine error carrying a station's signed-manifest
-// refusal (statuses 6-11) into the operator text; "" for other errors.
+// refusal (statuses 6-12) into the operator text; "" for other errors.
 func manifestRefusal(err string) string {
-	for status := byte(6); status <= 11; status++ {
+	for status := byte(6); status <= 12; status++ {
 		if text := manifestStatusText(status); strings.Contains(err, text) {
 			return "The station refused the update: " + text + "."
 		}
