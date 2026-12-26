@@ -205,7 +205,25 @@ func (e *nativeEngine) endSession() error {
 	}
 	return nil
 }
+
+// hello opens a session. The station repeats its answer to an identical HELLO
+// only during the 60 s its idle session lasts; after that it drops the used
+// counter. So the same request goes out twice, then a new counter follows once
+// the session that a lost answer may have opened has expired.
 func (e *nativeEngine) hello(attempts int) (radioReply, error) {
+	for {
+		tries := min(attempts, 2)
+		r, err := e.helloOnce(tries)
+		attempts -= tries
+		if attempts <= 0 || !errors.Is(err, errRadioTimeout) {
+			return r, err
+		}
+		if err = e.wait(max(0, 65*time.Second-e.normalTimeout)); err != nil {
+			return r, err
+		}
+	}
+}
+func (e *nativeEngine) helloOnce(attempts int) (radioReply, error) {
 	previous := uint64(0)
 	b, err := os.ReadFile(e.counterFile)
 	if err == nil {
@@ -247,7 +265,14 @@ func (e *nativeEngine) configureProfiles() error {
 	// Every additional relay repeats each request and each answer once more.
 	extra := time.Duration(len(e.chain))
 	if e.relay != "" {
-		e.normalTimeout = max(35*time.Second, e.normalTimeout) + extra*(2*e.normal.airtime(255)+5*time.Second)
+		e.normalTimeout = max(35*time.Second, e.normalTimeout)
+	}
+	if extra > 0 {
+		// A repeated request must reach the station before its idle session
+		// expires (60 s), or a lost answer can never be asked for again. Control
+		// requests and answers are at most 112 and 146 bytes long.
+		round := (extra + 2) * (e.normal.airtime(112) + e.normal.airtime(146))
+		e.normalTimeout = min(55*time.Second, max(35*time.Second, round+15*time.Second))
 	}
 	burst := 32 * (e.transfer.airtime(208) + 20*time.Millisecond)
 	e.windowTimeout = 20 * time.Second
@@ -433,6 +458,7 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	started := e.clock.Now()
 	startOffset := position
 	repairs, recoveries := 0, 0
+	unconfirmed := false // the previous block got no TXDONE
 	for position < total {
 		length := min(uint32(4096), total-position)
 		count := (length + 127) / 128
@@ -446,9 +472,17 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 					continue
 				}
 				offset := position + index*128
-				if pageErr = e.sendBlock(offset, image[offset:min(offset+128, position+length)]); pageErr != nil {
+				if pageErr = e.sendBlock(offset, image[offset:min(offset+128, position+length)]); pageErr == nil {
+					unconfirmed = false
+					continue
+				}
+				// One missing TXDONE is a local USB fault, not a lost radio link:
+				// the page bitmap tells whether this block must be sent again.
+				if !errors.Is(pageErr, errRadioTimeout) || unconfirmed {
 					break
 				}
+				unconfirmed, pageErr = true, nil
+				e.emit("block_unconfirmed", map[string]any{"offset": offset})
 			}
 			if pageErr != nil {
 				break
@@ -482,6 +516,7 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 			if recoveries > 5 {
 				return radioReply{}, pageErr
 			}
+			unconfirmed = false
 			e.emit("link_lost", map[string]any{"durable": position, "recovery": recoveries})
 			if err = e.recover(); err != nil {
 				return radioReply{}, err

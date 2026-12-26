@@ -88,6 +88,11 @@ type fakeOTA struct {
 	loseBaudReply bool
 	// loseAbortReply: ABORT closes the session, but its answer never arrives.
 	loseAbortReply, sessionClosed bool
+	// loseBlocks: the controller neither sends nor confirms these blocks, once.
+	loseBlocks map[uint32]bool
+	// loseBootHellos: answers to HELLO lost after the restart on the candidate.
+	loseBootHellos int
+	armedAt        time.Time
 }
 
 func newFakeOTA(board uint32) *fakeOTA {
@@ -181,6 +186,13 @@ func (p *fakeOTA) reply(op, status byte, offset uint32, body []byte) {
 	}
 	fmt.Fprintf(&p.rx, "RX %x\n", raw)
 }
+func (p *fakeOTA) answerHello(offset uint32) {
+	if p.pending && p.loseBootHellos > 0 {
+		p.loseBootHellos--
+		return
+	}
+	p.reply(opHello, 0, offset, nil)
+}
 func (p *fakeOTA) Write(b []byte) (int, error) {
 	line := strings.TrimSpace(string(b))
 	if p.hostBaud != p.deviceBaud || p.clock.Now().Before(p.busyUntil) {
@@ -237,8 +249,12 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 		}
 		if op == 6 {
 			if offset <= p.lastCounter {
+				if offset == p.lastCounter && !p.sessionClosed && p.clock.Now().Sub(p.armedAt) < 60*time.Second {
+					p.answerHello(offset)
+				}
 				return len(b), nil
 			}
+			p.armedAt = p.clock.Now()
 			first := p.lastCounter == 0
 			p.manifestReady = false // a new session forgets the verified manifest
 			p.depot = 0             // and addresses the application slot
@@ -253,6 +269,9 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			return len(b), nil
 		}
 		switch op {
+		case opHello:
+			p.answerHello(offset)
+			return len(b), nil
 		case opDepotStatus:
 			if p.fault == "no-depot" {
 				p.reply(op, 1, offset, nil) // firmware without a depot
@@ -356,6 +375,11 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return 0, errors.New("oversized block")
 			}
 			p.dataOffsets = append(p.dataOffsets, offset)
+			if p.loseBlocks[offset] {
+				delete(p.loseBlocks, offset)
+				p.rx.Truncate(p.rx.Len() - len("TXDONE 0\n"))
+				return len(b), nil
+			}
 			if p.fault == "pause" && !p.once {
 				p.once = true
 				os.WriteFile(p.pauseFile, []byte("pause"), 0600)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -438,5 +439,60 @@ func TestUpdateSurvivesLostSessionEnd(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "post_install_verified") {
 		t.Fatal("installation not verified")
+	}
+}
+
+// One block without TXDONE is repaired within its page; two in a row still
+// count as a lost link.
+func TestMissingBlockConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		lost  []uint32
+		event string
+		never string
+	}{
+		{[]uint32{256}, "repair_page", "link_lost"},
+		{[]uint32{256, 384}, "link_recovered", "repair_page"},
+	} {
+		p := preparedFake(0x54474732, "F4MLV-10")
+		p.loseBlocks = map[uint32]bool{}
+		for _, offset := range tc.lost {
+			p.loseBlocks[offset] = true
+		}
+		var log bytes.Buffer
+		err := runNative(p.args(t, false), &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign})
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", tc.lost, err, log.String())
+		}
+		if out := log.String(); !strings.Contains(out, `"event":"`+tc.event+`"`) || strings.Contains(out, `"event":"`+tc.never+`"`) || !strings.Contains(out, "post_install_verified") {
+			t.Fatalf("lost %v: want %s without %s", tc.lost, tc.event, tc.never)
+		}
+	}
+}
+
+// Answers to HELLO lost after the restart: the candidate is still confirmed
+// before the station's 180-second rollback.
+func TestCandidateConfirmedAfterLostHellos(t *testing.T) {
+	for lost := 1; lost <= 2; lost++ {
+		p := preparedFake(0x54474732, "F4MLV-10")
+		p.chainRF = map[string]string{"RELAYY": "F4MLV-11"}
+		p.loseBootHellos = lost
+		args := append(p.args(t, false), "--chain", "F4MLV-11:RELAYY")
+		var log bytes.Buffer
+		if err := runNative(args, &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign}); err != nil {
+			t.Fatalf("%d lost: %v\n%s", lost, err, log.String())
+		}
+		at := map[string]float64{}
+		for _, line := range strings.Split(log.String(), "\n") {
+			var e struct {
+				Event string  `json:"event"`
+				Time  float64 `json:"time"`
+			}
+			if json.Unmarshal([]byte(line), &e) == nil {
+				at[e.Event] = e.Time
+			}
+		}
+		if d := at["radio_confirmed"] - at["activation_starting"]; at["radio_confirmed"] == 0 || d > 150 {
+			t.Fatalf("%d lost: confirmed after %.0f s", lost, d)
+		}
 	}
 }
