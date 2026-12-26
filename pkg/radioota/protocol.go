@@ -37,6 +37,9 @@ const (
 	opDepotStatus    byte = 42
 	opDeltaStatus    byte = 44
 	opDeltaApply     byte = 45
+	opGroupJoin      byte = 46
+	opGroupData      byte = 47
+	opGroupParity    byte = 48
 )
 
 var otaPrefix = []byte{0x3c, 0xff, 0x7e, 2}

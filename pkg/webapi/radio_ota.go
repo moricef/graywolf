@@ -56,6 +56,7 @@ func (s *Server) ota() *radioota.Service {
 			return credential.SignedTarget, credential.SecretBase64URL, nil
 		})
 		s.radioOTA.SetLauncher(s.launchStoredRadioOTA)
+		s.radioOTA.SetGroupLauncher(s.launchRadioOTAGroup)
 		s.radioOTA.SetCommandSigner(func(rf, signed, controller, command string) (string, uint64, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -540,6 +541,28 @@ func (s *Server) radioOTAError(w http.ResponseWriter, r *http.Request, err error
 	default:
 		badRequest(w, err.Error())
 	}
+}
+
+// launchRadioOTAGroup reserves the controller port for one shared transfer.
+func (s *Server) launchRadioOTAGroup(targets []string, start func(source string) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	source, err := s.resolveOurCall(ctx)
+	if err != nil {
+		return err
+	}
+	s.otaPorts.Lock()
+	defer s.otaPorts.Unlock()
+	for _, target := range targets {
+		cfg, err := s.ota().Settings(target)
+		if err != nil {
+			return err
+		}
+		if err = s.otaBridgeConflict(ctx, cfg.Bridge); err != nil {
+			return err
+		}
+	}
+	return start(source)
 }
 
 // launchStoredRadioOTA starts one update of a campaign.

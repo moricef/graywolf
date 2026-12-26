@@ -7490,6 +7490,12 @@
                         "description": "Latest local time an update may start, HH:MM",
                         "name": "to",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Send an image once to the stations that take the same one",
+                        "name": "broadcast",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -13591,6 +13597,10 @@
         "radioota.Campaign": {
             "type": "object",
             "properties": {
+                "broadcast": {
+                    "description": "Broadcast sends an image once to the stations that take the same one,\nbefore their individual updates.",
+                    "type": "boolean"
+                },
                 "created": {
                     "type": "string"
                 },
@@ -13600,6 +13610,9 @@
                 "from": {
                     "description": "From and To (\"HH:MM\", local time) bound when an update may start. Both\nempty: any time. An update already started is not interrupted.",
                     "type": "string"
+                },
+                "group": {
+                    "$ref": "#/definitions/radioota.CampaignGroup"
                 },
                 "id": {
                     "type": "string"
@@ -13615,6 +13628,44 @@
                 },
                 "to": {
                     "type": "string"
+                }
+            }
+        },
+        "radioota.CampaignGroup": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.CampaignGroupMember"
+                    }
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "running, done or failed",
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "radioota.CampaignGroupMember": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "written": {
+                    "type": "integer"
                 }
             }
         },

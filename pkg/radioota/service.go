@@ -307,7 +307,14 @@ type Service struct {
 	launcher   Launcher
 	campaign   *Campaign
 	// campaignLoop: the runner goroutine has not returned yet.
-	campaignLoop bool
+	campaignLoop  bool
+	groupLauncher GroupLauncher
+	groupTried    map[string]bool // images already sent to a group in this run
+	groupNames    []string        // stations of the running group transfer
+	groupDir      string
+	// Replaced by the tests; nil opens the real port.
+	openPort    func(string) (otaPort, error)
+	engineClock engineClock
 }
 
 func (s *Service) SetControlKeyResolver(resolve func(string, string) (string, error)) {
@@ -991,6 +998,11 @@ func (s *Service) SetCommandSigner(signer CommandSigner) {
 func (s *Service) OwnsTarget(target string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, name := range s.groupNames {
+		if strings.EqualFold(name, target) {
+			return true
+		}
+	}
 	for _, j := range s.jobs {
 		if j.ID == s.active {
 			names := []string{j.Source, j.Target, j.SignedTarget, j.Relay, j.RelayRecipient}

@@ -2893,6 +2893,11 @@ definitions:
     type: object
   radioota.Campaign:
     properties:
+      broadcast:
+        description: |-
+          Broadcast sends an image once to the stations that take the same one,
+          before their individual updates.
+        type: boolean
       created:
         type: string
       error:
@@ -2902,6 +2907,8 @@ definitions:
           From and To ("HH:MM", local time) bound when an update may start. Both
           empty: any time. An update already started is not interrupted.
         type: string
+      group:
+        $ref: '#/definitions/radioota.CampaignGroup'
       id:
         type: string
       state:
@@ -2912,6 +2919,31 @@ definitions:
         type: array
       to:
         type: string
+    type: object
+  radioota.CampaignGroup:
+    properties:
+      error:
+        type: string
+      members:
+        items:
+          $ref: '#/definitions/radioota.CampaignGroupMember'
+        type: array
+      sha256:
+        type: string
+      state:
+        description: running, done or failed
+        type: string
+      total:
+        type: integer
+    type: object
+  radioota.CampaignGroupMember:
+    properties:
+      error:
+        type: string
+      target:
+        type: string
+      written:
+        type: integer
     type: object
   radioota.CampaignStep:
     properties:
@@ -8743,6 +8775,10 @@ paths:
           in: query
           name: to
           type: string
+        - description: Send an image once to the stations that take the same one
+          in: query
+          name: broadcast
+          type: boolean
       produces:
         - application/json
       responses:

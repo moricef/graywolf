@@ -59,10 +59,14 @@ type Campaign struct {
 	Error string `json:"error,omitempty"`
 	// From and To ("HH:MM", local time) bound when an update may start. Both
 	// empty: any time. An update already started is not interrupted.
-	From    string         `json:"from,omitempty"`
-	To      string         `json:"to,omitempty"`
-	Created time.Time      `json:"created"`
-	Steps   []CampaignStep `json:"steps"`
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// Broadcast sends an image once to the stations that take the same one,
+	// before their individual updates.
+	Broadcast bool           `json:"broadcast,omitempty"`
+	Group     *CampaignGroup `json:"group,omitempty"`
+	Created   time.Time      `json:"created"`
+	Steps     []CampaignStep `json:"steps"`
 }
 
 // Launcher starts one update with the stored credentials of its target.
@@ -96,6 +100,9 @@ func (s *Service) loadCampaign() {
 				c.Steps[i].State, c.Steps[i].Error = StepFailed, "interrupted by the restart of Graywolf"
 			}
 		}
+		if c.Group != nil && c.Group.State == "running" {
+			c.Group.State, c.Group.Error = "failed", "interrupted by the restart of Graywolf"
+		}
 	}
 	s.campaign = &c
 }
@@ -112,6 +119,11 @@ func (s *Service) saveCampaign() error {
 func (c *Campaign) copy() *Campaign {
 	out := *c
 	out.Steps = append([]CampaignStep{}, c.Steps...)
+	if c.Group != nil {
+		group := *c.Group
+		group.Members = append([]CampaignGroupMember{}, c.Group.Members...)
+		out.Group = &group
+	}
 	return &out
 }
 
@@ -184,7 +196,7 @@ func validHour(v string) bool {
 }
 
 // StartCampaign starts or resumes. A failed step is tried again.
-func (s *Service) StartCampaign(from, to string) (*Campaign, error) {
+func (s *Service) StartCampaign(from, to string, broadcast bool) (*Campaign, error) {
 	if (from != "" || to != "") && (!validHour(from) || !validHour(to) || from == to) {
 		return nil, errors.New("enter two different times as HH:MM, or leave both empty")
 	}
@@ -212,6 +224,7 @@ func (s *Service) StartCampaign(from, to string) (*Campaign, error) {
 		return nil, errors.New("the campaign has no update left")
 	}
 	c.State, c.Error, c.From, c.To = CampaignRunning, "", from, to
+	c.Broadcast, c.Group, s.groupTried = broadcast, nil, map[string]bool{}
 	if err := s.saveCampaign(); err != nil {
 		c.State = CampaignPaused
 		return nil, err
@@ -242,6 +255,9 @@ func (s *Service) PauseCampaign(now bool) (*Campaign, error) {
 	err := s.saveCampaign()
 	out := c.copy()
 	s.mu.Unlock()
+	if err == nil && now {
+		err = s.pauseGroup()
+	}
 	if err == nil && now && target != "" {
 		err = s.Pause(target)
 	}
@@ -303,6 +319,16 @@ func (s *Service) runCampaign() {
 		if s.active != "" || time.Now().Before(settled) || !inHours(c.From, c.To, time.Now()) {
 			s.mu.Unlock()
 			time.Sleep(campaignPoll)
+			continue
+		}
+		if steps := s.groupSteps(c, index); steps != nil {
+			launch := s.groupLauncher
+			s.mu.Unlock()
+			if err := s.runCampaignGroup(steps, launch); errors.Is(err, ErrBusy) {
+				time.Sleep(campaignPoll)
+				continue
+			}
+			settled = time.Now().Add(campaignSettle)
 			continue
 		}
 		step, launch, image := c.Steps[index], s.launcher, s.campaignImage(c.Steps[index].SHA256)

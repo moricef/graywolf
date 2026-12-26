@@ -408,17 +408,23 @@ func (e *nativeEngine) sendBlock(offset uint32, payload []byte) error {
 	if err := e.maintainRendezvous(); err != nil {
 		return err
 	}
-	if err := e.checkPause(); err != nil {
+	raw, err := e.wire(opWindowData, offset, payload)
+	if err != nil {
 		return err
 	}
-	raw, err := e.wire(opWindowData, offset, payload)
+	return e.sendRaw(opWindowData, offset, raw)
+}
+
+// sendRaw transmits one unacknowledged frame and waits for the radio to finish.
+func (e *nativeEngine) sendRaw(op byte, offset uint32, raw []byte) error {
+	err := e.checkPause()
 	if err != nil {
 		return err
 	}
 	if err = e.bridge.write("TX " + hex.EncodeToString(raw) + "\n"); err != nil {
 		return err
 	}
-	e.emit("rf_tx", map[string]any{"op": opWindowData, "offset": offset, "wire_bytes": len(raw), "attempt": 1, "fast": e.fast})
+	e.emit("rf_tx", map[string]any{"op": op, "offset": offset, "wire_bytes": len(raw), "attempt": 1, "fast": e.fast})
 	allowance := max(5*time.Second, e.transfer.airtime(255)+2*time.Second)
 	end := e.clock.Now().Add(allowance)
 	for e.clock.Now().Before(end) {
@@ -430,7 +436,7 @@ func (e *nativeEngine) sendBlock(offset uint32, payload []byte) error {
 			return err
 		}
 		if line == "TXDONE 0" {
-			e.emit("rf_tx_done", map[string]any{"op": opWindowData, "offset": offset, "ok": true})
+			e.emit("rf_tx_done", map[string]any{"op": op, "offset": offset, "ok": true})
 			e.clock.Sleep(5 * time.Millisecond)
 			return nil
 		}
@@ -438,7 +444,7 @@ func (e *nativeEngine) sendBlock(offset uint32, payload []byte) error {
 			return errors.New("bridge burst transmission failed")
 		}
 	}
-	e.emit("bridge_tx_timeout", map[string]any{"op": opWindowData, "offset": offset, "seconds": allowance.Seconds(), "partial_bytes": len(e.bridge.buffer), "message": "No TXDONE confirmation received from the USB controller"})
+	e.emit("bridge_tx_timeout", map[string]any{"op": op, "offset": offset, "seconds": allowance.Seconds(), "partial_bytes": len(e.bridge.buffer), "message": "No TXDONE confirmation received from the USB controller"})
 	return fmt.Errorf("%w: USB controller TXDONE confirmation missing for firmware block at offset %d", errRadioTimeout, offset)
 }
 func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, error) {

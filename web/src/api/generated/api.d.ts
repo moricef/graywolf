@@ -4239,6 +4239,11 @@ export interface components {
             version?: string;
         };
         "radioota.Campaign": {
+            /**
+             * @description Broadcast sends an image once to the stations that take the same one,
+             *     before their individual updates.
+             */
+            broadcast?: boolean;
             created?: string;
             error?: string;
             /**
@@ -4246,10 +4251,24 @@ export interface components {
              *     empty: any time. An update already started is not interrupted.
              */
             from?: string;
+            group?: components["schemas"]["radioota.CampaignGroup"];
             id?: string;
             state?: string;
             steps?: components["schemas"]["radioota.CampaignStep"][];
             to?: string;
+        };
+        "radioota.CampaignGroup": {
+            error?: string;
+            members?: components["schemas"]["radioota.CampaignGroupMember"][];
+            sha256?: string;
+            /** @description running, done or failed */
+            state?: string;
+            total?: number;
+        };
+        "radioota.CampaignGroupMember": {
+            error?: string;
+            target?: string;
+            written?: number;
         };
         "radioota.CampaignStep": {
             error?: string;
@@ -11460,6 +11479,8 @@ export interface operations {
                 from?: string;
                 /** @description Latest local time an update may start, HH:MM */
                 to?: string;
+                /** @description Send an image once to the stations that take the same one */
+                broadcast?: boolean;
             };
             header?: never;
             path?: never;

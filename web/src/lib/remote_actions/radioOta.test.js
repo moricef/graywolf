@@ -241,3 +241,10 @@ test('a campaign step keeps the options of the update window', async () => {
   assert.equal(campaignStepText(steps[0]), 'A: new (patch), done');
   assert.equal(campaignStepText(steps[1]), 'B: new (complete image, sent by A), failed: no reply');
 });
+
+test('the shared transfer names each station and why one left', async () => {
+  const {campaignGroupText} = await import('./radioOta.js');
+  const members = [{target:'A', written:200}, {target:'B', written:50, error:'no reply'}];
+  assert.equal(campaignGroupText({state:'done', total:200, members}), 'Image sent once to A 100 %, B 25 % (left: no reply)');
+  assert.equal(campaignGroupText({state:'failed', total:200, members:[members[0]], error:'port busy'}), 'Shared transfer not completed: A 100 %. port busy');
+});

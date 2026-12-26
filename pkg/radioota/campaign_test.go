@@ -2,6 +2,7 @@ package radioota
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -85,7 +86,7 @@ func TestCampaignUpdatesOneStationAtATimeAndStopsAtTheFirstFailure(t *testing.T)
 	for _, target := range []string{"ONE", "TWO", "THREE"} {
 		b.add(t, target)
 	}
-	if _, err := b.StartCampaign("", ""); err != nil {
+	if _, err := b.StartCampaign("", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-b.launched; got != "ONE" {
@@ -111,7 +112,7 @@ func TestCampaignUpdatesOneStationAtATimeAndStopsAtTheFirstFailure(t *testing.T)
 		t.Fatalf("%+v", c)
 	}
 	// Resuming tries the failed station again, never the updated one.
-	if _, err := b.StartCampaign("", ""); err != nil {
+	if _, err := b.StartCampaign("", "", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"TWO", "THREE"} {
@@ -132,7 +133,7 @@ func TestCampaignPauseLetsTheRunningUpdateFinish(t *testing.T) {
 	b := newCampaignBench(t, "ONE", "TWO")
 	b.add(t, "ONE")
 	b.add(t, "TWO")
-	if _, err := b.StartCampaign("", ""); err != nil {
+	if _, err := b.StartCampaign("", "", false); err != nil {
 		t.Fatal(err)
 	}
 	<-b.launched
@@ -158,7 +159,7 @@ func TestCampaignNeedsConsentAndNeverResumesByItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Consent withdrawn after the step was added.
-	if _, err := b.StartCampaign("", ""); err != nil {
+	if _, err := b.StartCampaign("", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if c := b.waitLoop(t); c.State != CampaignStopped || len(b.launched) != 0 {
@@ -193,8 +194,74 @@ func TestCampaignHours(t *testing.T) {
 	b := newCampaignBench(t, "ONE")
 	b.add(t, "ONE")
 	for _, h := range [][2]string{{"9:00", "17:00"}, {"09:00", ""}, {"09:00", "09:00"}, {"25:00", "26:00"}} {
-		if _, err := b.StartCampaign(h[0], h[1]); err == nil {
+		if _, err := b.StartCampaign(h[0], h[1], false); err == nil {
 			t.Error("accepted", h)
 		}
+	}
+}
+
+func TestCampaignSendsOnceThenUpdatesEachStation(t *testing.T) {
+	b := newCampaignBench(t, "ONE", "TWO", "THREE")
+	air, _, _ := newGroupAir(t, 0.05, "SIGN-1", "SIGN-2", "SIGN-3")
+	signed := map[string]string{"ONE": "SIGN-1", "TWO": "SIGN-2", "THREE": "SIGN-3"}
+	for _, s := range air.stations {
+		s.image = b.image
+		s.lastCounter = 0
+	}
+	b.openPort, b.engineClock = func(string) (otaPort, error) { return air, nil }, air.clock
+	b.SetStationKeyResolver(func(rf string) (string, string, error) {
+		return signed[rf], base64.RawURLEncoding.EncodeToString(air.stations[signed[rf]].key), nil
+	})
+	groups := 0
+	b.SetGroupLauncher(func(targets []string, start func(string) error) error {
+		groups++
+		if len(targets) != 2 {
+			t.Error(targets)
+		}
+		return start(air.source)
+	})
+	b.add(t, "ONE")
+	b.add(t, "TWO")
+	// Another version is another transfer.
+	if _, err := b.AddCampaignStep("THREE", b.image, Options{ExpectedVersion: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.StartCampaign("", "", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ONE", "TWO", "THREE"} {
+		if got := <-b.launched; got != want {
+			t.Fatal(got, want)
+		}
+		if want == "ONE" {
+			g := b.Campaign().Group
+			if g == nil || g.State != "done" || len(g.Members) != 2 || g.Members[0].Written != len(b.image) || g.Members[1].Written != len(b.image) {
+				t.Fatalf("%+v", g)
+			}
+			if !air.complete("SIGN-1") || !air.complete("SIGN-2") || air.complete("SIGN-3") || !air.bridgeOff || !air.closed {
+				t.Fatal("the image was not received by the group")
+			}
+		}
+		b.finish <- "succeeded"
+	}
+	if c := b.waitLoop(t); c.State != CampaignDone || groups != 1 {
+		t.Fatalf("%d %+v", groups, c)
+	}
+}
+
+func TestCampaignFallsBackToIndividualUpdates(t *testing.T) {
+	b := newCampaignBench(t, "ONE", "TWO")
+	b.add(t, "ONE")
+	b.add(t, "TWO")
+	b.SetGroupLauncher(func([]string, func(string) error) error { return errors.New("port unavailable") })
+	if _, err := b.StartCampaign("", "", true); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		<-b.launched
+		b.finish <- "succeeded"
+	}
+	if c := b.waitLoop(t); c.State != CampaignDone || c.Group.Error != "port unavailable" {
+		t.Fatalf("%+v", c)
 	}
 }

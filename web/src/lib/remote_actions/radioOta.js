@@ -82,6 +82,11 @@ export function campaignText(campaign) {
   const state = {draft:'not started', running:'running', paused:'paused', stopped:'stopped', done:'finished'}[campaign.state] || campaign.state;
   return `${state}, ${done} of ${campaign.steps.length} updated`;
 }
+export function campaignGroupText(group) {
+  const stations = group.members.map(m => `${m.target} ${group.total ? Math.floor(100 * m.written / group.total) : 0} %${m.error ? ` (left: ${m.error})` : ''}`).join(', ');
+  const state = {running:'Sending the image once to', done:'Image sent once to', failed:'Shared transfer not completed'}[group.state];
+  return `${state}${group.state === 'failed' ? ':' : ''} ${stations}${group.error ? `. ${group.error}` : ''}`;
+}
 export function campaignStepText(step) {
   const how = [step.options?.delta_base ? 'patch' : 'complete image', step.options?.serve_from ? `sent by ${step.options.serve_from}` : '',
     step.options?.depot_slot ? `kept in depot slot ${step.options.depot_slot}` : ''].filter(Boolean).join(', ');
