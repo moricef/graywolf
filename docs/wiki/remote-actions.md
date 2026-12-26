@@ -416,7 +416,9 @@ frames without payloads or HMACs, redacts long encoded tokens in console text,
 and bounds retained diagnostic text. Partial reads record lengths, not raw
 fragments. `bridge_tx_timeout` identifies a missing local controller `TXDONE`
 with the block offset and wait duration. Driver write completion is not an RF
-receipt. These events do not change retries, profile leases or recovery.
+receipt. One missing `TXDONE` during a page emits `block_unconfirmed` and the
+page goes on: the bitmap then repairs that block if it did not go out. Two in a
+row count as a lost link.
 Tests cover fragmented replies, absent TXDONE, I/O errors, secret redaction
 and a full simulated cycle with trace persistence. Hardware diagnosis remains
 to be performed. Operator paths and sharing precautions are in the OTA guides.
@@ -603,7 +605,13 @@ relay in turn, reaching it through the relays already configured with an
 explicit APRS path, with `OTA=RELAY,<target>,<previous>,<next>`; the target is
 told to expect the last relay. The transfer itself is unchanged for the
 controller, which only exchanges frames with the first relay; response delays
-grow with each relay. Every relay needs firmware `4.0.2RXT-OTA2.2` or later,
+grow with each relay, up to 55 s, so that a repeated request arrives before the
+station's idle session expires (60 s). `hello` takes a new counter for each
+request and polls while the station answers BUSY, because a lost answer leaves
+a session that expires 60 s after it opened. `endSession` gives up after three
+unanswered requests (`session_end_unconfirmed`) and waits for that expiry. A
+patch was installed through two relays on 26 December 2026
+(`TestBenchDeltaChain`). Every relay needs firmware `4.0.2RXT-OTA2.2` or later,
 the shared route key, digipeating enabled and an authenticated-control key in
 Graywolf. A chain uses one common service profile: the rendezvous between
 different service profiles is limited to a single relay.

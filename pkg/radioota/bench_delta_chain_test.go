@@ -94,3 +94,50 @@ func TestBenchDeltaChain(t *testing.T) {
 		}
 	}
 }
+
+// TestBenchSingleRelayRoles puts the bench back on its usual route after
+// TestBenchDeltaChain: GENATX is the only relay of BALEST, and F4MLV-10 the
+// relay of GENATX. Signed route commands only: no session, no transfer.
+func TestBenchSingleRelayRoles(t *testing.T) {
+	s := New(benchRoot, nil)
+	cfg, err := s.Settings(benchTarget)
+	if err != nil || cfg.Via != "F4MLV-15" || cfg.RelayRecipient != "GENATX" {
+		t.Fatalf("unexpected route: via=%q relay=%q %v", cfg.Via, cfg.RelayRecipient, err)
+	}
+	store, err := configstore.Open(benchDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := remoteactions.NewCommandCredentialStore(store.DB())
+	emit := func(event string, fields map[string]any) {
+		if strings.HasPrefix(event, "preparation_") && event != "preparation_heard" || strings.HasPrefix(event, "route_") {
+			t.Log(event, fields["recipient"], fields["command"], fields["text"])
+		}
+	}
+	br, err := openBridge(cfg.Bridge, openOTAPort, wallClock{}, emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &nativeEngine{bridge: br, clock: wallClock{}, source: benchSource, target: benchSigned, relay: cfg.Via,
+		normal: cfg.Normal, transfer: cfg.Transfer, event: emit, depotSlot: -1,
+		preparation: preparationConfig{Recipient: benchTarget, RelayRecipient: cfg.RelayRecipient,
+			Signer: func(rf, _, controller, command string) (string, uint64, error) {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				return commands.ReserveEnvelope(ctx, rf, controller, command)
+			}}}
+	defer func() {
+		if err := e.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err = e.configureProfiles(); err == nil {
+		err = e.ensureRole("F4MLV-10", "F4MLV-10", "OTA=RELAY,"+cfg.Via, "OTA ROUTE RELAY "+benchSource+">"+cfg.Via+" KEY=1", nil)
+	}
+	if err == nil {
+		err = e.prepareRoute()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
