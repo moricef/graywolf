@@ -21,6 +21,8 @@ import (
 	"go.bug.st/serial"
 )
 
+const statusBusy = 5 // the station has an open session, or a transfer in progress
+
 var errRadioTimeout = errors.New("radio response timeout")
 var errOperatorPause = errors.New("operator paused the update")
 
@@ -206,19 +208,29 @@ func (e *nativeEngine) endSession() error {
 	return nil
 }
 
-// hello opens a session. The station repeats its answer to an identical HELLO
-// only during the 60 s its idle session lasts; after that it drops the used
-// counter. So the same request goes out twice, then a new counter follows once
-// the session that a lost answer may have opened has expired.
+// hello opens a session, with a new counter for each request. When only the
+// answer was lost, the station holds a session that nobody uses: it answers
+// BUSY until that session expires, 60 s after it opened, and repeating the old
+// request does not prolong it. Asking again then opens a session that lasts.
 func (e *nativeEngine) hello(attempts int) (radioReply, error) {
+	var busySince time.Time
 	for {
-		tries := min(attempts, 2)
-		r, err := e.helloOnce(tries)
-		attempts -= tries
-		if attempts <= 0 || !errors.Is(err, errRadioTimeout) {
-			return r, err
+		r, err := e.helloOnce(1)
+		var refused *protocolError
+		if errors.As(err, &refused) && refused.Status == statusBusy {
+			if busySince.IsZero() {
+				busySince = e.clock.Now()
+			}
+			if e.clock.Now().Sub(busySince) > 70*time.Second {
+				return r, err
+			}
+			if err = e.wait(2 * time.Second); err != nil {
+				return radioReply{}, err
+			}
+			continue
 		}
-		if err = e.wait(max(0, 65*time.Second-e.normalTimeout)); err != nil {
+		busySince = time.Time{}
+		if attempts--; attempts <= 0 || !errors.Is(err, errRadioTimeout) {
 			return r, err
 		}
 	}

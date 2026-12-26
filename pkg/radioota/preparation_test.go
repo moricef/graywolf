@@ -475,7 +475,7 @@ func TestCandidateConfirmedAfterLostHellos(t *testing.T) {
 	for lost := 1; lost <= 2; lost++ {
 		p := preparedFake(0x54474732, "F4MLV-10")
 		p.chainRF = map[string]string{"RELAYY": "F4MLV-11"}
-		p.loseBootHellos = lost
+		p.loseBootHellos, p.expireSessions = lost, true
 		args := append(p.args(t, false), "--chain", "F4MLV-11:RELAYY")
 		var log bytes.Buffer
 		if err := runNative(args, &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign}); err != nil {
@@ -491,7 +491,7 @@ func TestCandidateConfirmedAfterLostHellos(t *testing.T) {
 				at[e.Event] = e.Time
 			}
 		}
-		if d := at["radio_confirmed"] - at["activation_starting"]; at["radio_confirmed"] == 0 || d > 150 {
+		if d := at["radio_confirmed"] - at["activation_starting"]; at["radio_confirmed"] == 0 || d > 180 {
 			t.Fatalf("%d lost: confirmed after %.0f s", lost, d)
 		}
 	}

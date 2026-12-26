@@ -92,6 +92,10 @@ type fakeOTA struct {
 	loseBlocks map[uint32]bool
 	// loseBootHellos: answers to HELLO lost after the restart on the candidate.
 	loseBootHellos int
+	unusedSession  bool
+	// expireSessions: a session ends 60 s after HELLO, and HELLO and CONFIRM
+	// take 5 s to reach the station and 5 s to come back.
+	expireSessions bool
 	armedAt        time.Time
 }
 
@@ -189,8 +193,10 @@ func (p *fakeOTA) reply(op, status byte, offset uint32, body []byte) {
 func (p *fakeOTA) answerHello(offset uint32) {
 	if p.pending && p.loseBootHellos > 0 {
 		p.loseBootHellos--
+		p.unusedSession = true
 		return
 	}
+	p.unusedSession = false
 	p.reply(opHello, 0, offset, nil)
 }
 func (p *fakeOTA) Write(b []byte) (int, error) {
@@ -244,6 +250,15 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 		offset := binary.BigEndian.Uint32(raw[13:17])
 		payload := raw[35 : len(raw)-16]
 		p.ops = append(p.ops, op)
+		if p.expireSessions && p.pending && (op == opHello || op == opConfirm) {
+			p.clock.Sleep(5 * time.Second)
+			sent := p.rx.Len()
+			defer func() {
+				if p.rx.Len() > sent {
+					p.clock.Sleep(5 * time.Second)
+				}
+			}()
+		}
 		if int(binary.BigEndian.Uint16(raw[17:19])) != len(payload) {
 			return 0, errors.New("wrong body size")
 		}
@@ -252,6 +267,10 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				if offset == p.lastCounter && !p.sessionClosed && p.clock.Now().Sub(p.armedAt) < 60*time.Second {
 					p.answerHello(offset)
 				}
+				return len(b), nil
+			}
+			if p.unusedSession && p.clock.Now().Sub(p.armedAt) < 60*time.Second {
+				p.reply(op, statusBusy, offset, nil)
 				return len(b), nil
 			}
 			p.armedAt = p.clock.Now()
@@ -431,6 +450,9 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return len(b), nil
 			}
 		case 7:
+			if p.clock.Now().Sub(p.armedAt) >= 60*time.Second && p.expireSessions {
+				return len(b), nil
+			}
 			if !bytes.Equal(payload, p.sha[:]) {
 				return 0, errors.New("wrong confirmation hash")
 			}

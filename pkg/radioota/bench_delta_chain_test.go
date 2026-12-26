@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,7 +77,14 @@ func TestBenchDeltaChain(t *testing.T) {
 	started := time.Now()
 	err, _ = b.run("chain", image, manifest, ttgo, []string{"--replace-existing", "--depot-slot", "0", "--delta-patch", patchPath,
 		"--expected-version", version, "--via", cfg.Via, "--chain", "F4MLV-10:F4MLV-10", "--route-key-file", routePath,
-		"--prepare-route", "--recipient", benchTarget, "--relay-recipient", cfg.RelayRecipient}, nil, nil)
+		"--prepare-route", "--recipient", benchTarget, "--relay-recipient", cfg.RelayRecipient}, nil, func(byte, uint32) error {
+		for _, l := range b.console.since(0) {
+			if strings.Contains(l, "Unconfirmed application: rollback") {
+				return errors.New("the station rolled back")
+			}
+		}
+		return nil
+	})
 	t.Logf("elapsed %s", time.Since(started).Round(time.Second))
 	must(err)
 	out, _ := os.ReadFile(filepath.Join(dir, "chain", "engine.out"))
