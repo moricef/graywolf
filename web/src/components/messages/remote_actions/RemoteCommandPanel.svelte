@@ -3,6 +3,7 @@
   import RadioOtaModal from './RadioOtaModal.svelte';
   import RemoteCommandCredentialModal from './RemoteCommandCredentialModal.svelte';
   import RemoteConfigPanel from './RemoteConfigPanel.svelte';
+  import RfTestPanel from './RfTestPanel.svelte';
   import { remoteCommandsApi } from '../../../lib/remote_actions/api.js';
   import { remoteActionsStore } from '../../../lib/remote_actions/store.svelte.js';
   import { refreshNow } from '../../../lib/messagesTransport.js';
@@ -91,6 +92,7 @@
       <p id="rc-command-help" class="note">Enter the command only, without a prefix. The iGate must support it. Graywolf signs it with this target's key and identity.</p>
     </form>
     <RemoteConfigPanel {target} {channel} disabled={!!sending} />
+    <RfTestPanel {target} {channel} disabled={!!sending} />
     {#if sending && syncing}<p role="status" class="note">Synchronising the command counter with {target} before signing (first command with this key, up to 20 s)…</p>{/if}
     <p class="note">Queued means Graywolf accepted the APRS message. It does not prove that the remote command was applied.</p>
   {/if}
