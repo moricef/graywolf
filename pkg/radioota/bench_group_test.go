@@ -61,8 +61,8 @@ func TestBenchGroupCampaign(t *testing.T) {
 	s.SetGroupLauncher(func(_ []string, start func(string) error) error { return start(benchSource) })
 	version := os.Getenv("OTA_BENCH_VERSION")
 	for target, opts := range map[string]Options{
-		"BALEST": {ExpectedVersion: version, PrepareRoute: true},
-		"GENATX": {ExpectedVersion: version, PrepareRoute: true, DepotSlot: 2, ImageBoard: "ttgo-lora32-v21"},
+		"BALEST": {ExpectedVersion: version, PrepareRoute: true, ReplaceExisting: true},
+		"GENATX": {ExpectedVersion: version, PrepareRoute: true, ReplaceExisting: true, DepotSlot: 2, ImageBoard: "ttgo-lora32-v21"},
 	} {
 		cfg, err := s.Settings(target)
 		must(err)

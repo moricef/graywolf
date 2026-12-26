@@ -79,6 +79,7 @@ func groupFrame(source string, group [8]byte, op byte, offset uint32, payload []
 type groupMember struct {
 	engine  *nativeEngine
 	name    string
+	discard bool // erase the previous candidate first
 	written uint32
 	missing uint32
 	err     error
@@ -145,6 +146,18 @@ func (g *groupTransfer) run() error {
 	}); err != nil {
 		return err
 	}
+	// Before the sessions of the transfer: they expire after 60 s.
+	if err := g.each(func(m *groupMember) error {
+		if !m.discard {
+			return nil
+		}
+		if _, err := m.engine.hello(2); err != nil {
+			return err
+		}
+		return m.engine.endSession()
+	}); err != nil {
+		return err
+	}
 	if err := g.each(func(m *groupMember) error {
 		r, err := m.engine.hello(2)
 		if err != nil {
@@ -192,7 +205,11 @@ func (g *groupTransfer) run() error {
 			return err
 		}
 		if e.depotSlot >= 0 {
-			if _, err := e.request(opDepotSelect, 0, []byte{byte(e.depotSlot)}, 0, 5); err != nil {
+			selector := byte(e.depotSlot)
+			if m.discard {
+				selector |= 0x80
+			}
+			if _, err := e.request(opDepotSelect, 0, []byte{selector}, 0, 5); err != nil {
 				return err
 			}
 		}
@@ -338,8 +355,6 @@ func groupRefusal(step CampaignStep, cfg Settings) error {
 		return fmt.Errorf("%s is reached through a relay", step.Target)
 	case o.DeltaBase != "" || o.ServeFrom != "":
 		return fmt.Errorf("%s does not take a complete image from this controller", step.Target)
-	case o.ReplaceExisting:
-		return fmt.Errorf("%s discards its previous candidate first", step.Target)
 	case o.RequireOffline:
 		return fmt.Errorf("%s requires its own offline check", step.Target)
 	}

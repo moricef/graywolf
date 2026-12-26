@@ -182,6 +182,9 @@ func TestGroupLeavesAStationBehindAndResumesAnother(t *testing.T) {
 	three.silent = func() bool { return three.committed >= 12288 }
 	two := air.stations["TWO"]
 	two.received, two.committed = append([]byte{}, two.image...), 8192
+	one := air.stations["ONE"] // holds another image, to be erased first
+	one.received, one.committed = make([]byte, len(one.image)), 20480
+	g.members[0].discard = true
 	if err := g.run(); err != nil {
 		t.Fatal(err)
 	}

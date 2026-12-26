@@ -188,7 +188,7 @@ func (s *Service) prepareGroup(source string, steps []CampaignStep, image []byte
 		}
 		bridgePort = cfg.Bridge
 		names = append(names, step.Target, signed)
-		g.members = append(g.members, &groupMember{name: step.Target, engine: &nativeEngine{
+		g.members = append(g.members, &groupMember{name: step.Target, discard: step.Options.ReplaceExisting, engine: &nativeEngine{
 			preparation: preparationConfig{Signer: s.signer, Recipient: step.Target}, prepareRouting: s.signer != nil,
 			clock: clock, key: raw, source: source, target: signed, normal: cfg.Normal, transfer: cfg.Transfer, savedNormal: cfg.Normal,
 			counterFile: counter, pauseFile: pause, event: emit, boardID: board.ID, depotSlot: step.Options.DepotSlot - 1, signedManifest: manifest}})
@@ -202,6 +202,15 @@ func (s *Service) prepareGroup(source string, steps []CampaignStep, image []byte
 				m.Written = int(written)
 				if left != nil {
 					m.Error = left.Error()
+				}
+			}
+		}
+		if left == nil {
+			// The previous candidate is gone. Its own update must now keep
+			// what this station received with the group.
+			for i := range s.campaign.Steps {
+				if step := &s.campaign.Steps[i]; step.Target == name && step.SHA256 == group.SHA256 {
+					step.Options.ReplaceExisting = false
 				}
 			}
 		}

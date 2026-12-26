@@ -220,7 +220,9 @@ func TestCampaignSendsOnceThenUpdatesEachStation(t *testing.T) {
 		}
 		return start(air.source)
 	})
-	b.add(t, "ONE")
+	if _, err := b.AddCampaignStep("ONE", b.image, Options{ExpectedVersion: "new", ReplaceExisting: true}); err != nil {
+		t.Fatal(err)
+	}
 	b.add(t, "TWO")
 	// Another version is another transfer.
 	if _, err := b.AddCampaignStep("THREE", b.image, Options{ExpectedVersion: "other"}); err != nil {
@@ -237,6 +239,9 @@ func TestCampaignSendsOnceThenUpdatesEachStation(t *testing.T) {
 			g := b.Campaign().Group
 			if g == nil || g.State != "done" || len(g.Members) != 2 || g.Members[0].Written != len(b.image) || g.Members[1].Written != len(b.image) {
 				t.Fatalf("%+v", g)
+			}
+			if b.Campaign().Steps[0].Options.ReplaceExisting {
+				t.Fatal("the update would erase the image just received")
 			}
 			if !air.complete("SIGN-1") || !air.complete("SIGN-2") || air.complete("SIGN-3") || !air.bridgeOff || !air.closed {
 				t.Fatal("the image was not received by the group")
