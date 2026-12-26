@@ -66,8 +66,9 @@
   <p class="state" role="status">
     {#if test.phase === 'start-requested'}Start requested, no answer from {target} yet.
     {:else if test.phase === 'running'}Test running{left ? `, ends within ${left} s` : ''}.
-    {:else if test.phase === 'stop-requested'}Stop requested, not confirmed by {target}.{left ? ` The test ends by itself within ${left} s.` : ''}
+    {:else if test.phase === 'stop-requested'}Stop requested, not confirmed by {target}. Graywolf sends it again until it is acknowledged.{left ? ` The test ends by itself within ${left} s.` : ''}
     {:else if test.phase === 'stopped'}Stop confirmed by {target}.
+    {:else if test.phase === 'not-running'}{target} answers that no test is running.
     {:else if test.phase === 'ended'}Test ended.
     {:else if test.phase === 'refused'}Refused: {test.text}
     {:else}No test started from this conversation.{/if}

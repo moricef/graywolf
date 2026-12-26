@@ -34,7 +34,7 @@ test('a requested stop is confirmed only by the station', () => {
   list.push(inp('TEST ON LEFT=150 FRAMES=9', 25));
   assert.equal(phase(list, 26), 'stop-requested');
   assert.equal(phase([...list, inp('TEST STOPPED', 30)], 31), 'stopped');
-  assert.equal(phase([...list, inp('TEST NOT RUNNING', 30)], 31), 'stopped');
+  assert.equal(phase([...list, inp('TEST NOT RUNNING', 30)], 31), 'not-running');
   // Never answered: still not confirmed after the expected end.
   assert.equal(phase(list, 1000), 'stop-requested');
 });

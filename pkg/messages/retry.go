@@ -388,6 +388,9 @@ func (r *RetryManager) fail(ctx context.Context, row *configstore.Message, reaso
 // would race and lose the other's column.
 func (r *RetryManager) scheduleNext(ctx context.Context, row *configstore.Message) {
 	delay := r.backoffFor(int(row.Attempts))
+	if isRFTestStop(row.Text) {
+		delay = r.rfTestStopDelay(ctx, row)
+	}
 	next := r.clock.Now().Add(delay)
 	row.NextRetryAt = &next
 	if err := r.cfg.Store.UpdateRetrySchedule(ctx, row.ID, int(row.Attempts), &next); err != nil {

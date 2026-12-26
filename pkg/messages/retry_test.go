@@ -367,3 +367,35 @@ func contains(s, substr string) bool {
 	}
 	return false
 }
+
+// A TEST=STOP lost to a burst is repeated one and a half cycles later.
+func TestRetry_RFTestStopAvoidsBursts(t *testing.T) {
+	const tag = ":sB7Q46uS3LUQ3LOU"
+	for _, tc := range []struct {
+		burst string
+		want  time.Duration
+	}{
+		{"", 22500 * time.Millisecond},
+		{"!RC1:A:5X:TEST=BURST" + tag, 22500 * time.Millisecond},
+		{"!RC1:A:5X:TEST=BURST,5,15,90" + tag, 30 * time.Second},
+		{"!RC1:A:5X:TEST=BURST,1,5,90" + tag, 15 * time.Second},
+		{"!RC1:A:5X:TEST=BURST,60,60,180" + tag, 60 * time.Second},
+	} {
+		rig := buildRetry(t, FallbackPolicyRFOnly)
+		ctx := context.Background()
+		if tc.burst != "" {
+			newOutboundDM(t, rig.senderRig, "N0CALL", "W1ABC", "!RC1:A:5W:TEST=BURST,9,40,90"+tag)
+			newOutboundDM(t, rig.senderRig, "N0CALL", "W1ABC", tc.burst)
+			newOutboundDM(t, rig.senderRig, "N0CALL", "W1XYZ", "!RC1:A:5W:TEST=BURST,9,40,90"+tag)
+		}
+		row := newOutboundDM(t, rig.senderRig, "N0CALL", "W1ABC", "!RC1:A:5Z:TEST=STOP"+tag)
+		rig.mgr.scheduleNext(ctx, row)
+		if got := row.NextRetryAt.Sub(rig.mgr.clock.Now()); got != tc.want {
+			t.Errorf("%q: retry after %v, want %v", tc.burst, got, tc.want)
+		}
+		rig.close()
+	}
+	if isRFTestStop("TEST=STOP") || isRFTestStop("!RC1:A:5Z:TEST=?"+tag) {
+		t.Error("other messages keep the usual retry delay")
+	}
+}

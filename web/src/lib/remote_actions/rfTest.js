@@ -26,7 +26,8 @@ const time = (m) => Date.parse(m.received_at || m.sent_at || m.created_at || '')
 const START_DELAY_MS = 15000;
 
 // Messages of one conversation, any order. Returns { phase, text, endsAt }:
-//   none, start-requested, running, stop-requested, stopped, ended, refused.
+//   none, start-requested, running, stop-requested, stopped, not-running (said by
+// the station), ended (deduced from the time), refused.
 // endsAt (ms) is the latest expected end; the station keeps the exact time.
 export function rfTestState(list, now = Date.now()) {
   let state = { phase: 'none', text: '', endsAt: 0 };
@@ -53,7 +54,7 @@ export function rfTestState(list, now = Date.now()) {
     } else if (answer === 'TEST STOPPED') {
       state = { phase: 'stopped', text: answer, endsAt: 0 };
     } else if (answer === 'TEST OFF' || answer === 'TEST NOT RUNNING') {
-      state = { phase: state.phase === 'stop-requested' ? 'stopped' : 'ended', text: answer, endsAt: 0 };
+      state = { phase: 'not-running', text: answer, endsAt: 0 };
     } else {
       state = { phase: 'refused', text: answer, endsAt: 0 };
     }
