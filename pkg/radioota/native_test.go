@@ -435,6 +435,10 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return 0, errors.New("image verification failed")
 			}
 		case 19, 10:
+			if p.fault == "activate-lost" && !p.once {
+				p.once, p.unusedSession, p.armedAt = true, true, p.clock.Now()
+				return len(b), nil
+			}
 			p.activateOffset = offset
 			if p.patchImage != 0 {
 				if op == 19 && p.applyPolls < 4 {
@@ -511,7 +515,7 @@ func TestNativeCompleteCycleWithoutPython(t *testing.T) {
 	}
 }
 func TestNativeFailuresRecoveryAndPause(t *testing.T) {
-	for _, fault := range []string{"hole", "format", "bitmap", "wrong-final-version", "restore", "pause", "activate-timeout"} {
+	for _, fault := range []string{"hole", "format", "bitmap", "wrong-final-version", "restore", "pause", "activate-timeout", "activate-lost"} {
 		t.Run(fault, func(t *testing.T) {
 			p := newFakeOTA(0x51524c50)
 			p.relay = "F4MLV-10"
@@ -520,7 +524,7 @@ func TestNativeFailuresRecoveryAndPause(t *testing.T) {
 			args := nativeArgs(t, p)
 			var out bytes.Buffer
 			err := runNative(args, &out, func(string) (otaPort, error) { return p, nil }, p.clock)
-			if fault == "hole" || fault == "activate-timeout" {
+			if fault == "hole" || strings.HasPrefix(fault, "activate-") {
 				if err != nil {
 					t.Fatal(err, out.String())
 				}

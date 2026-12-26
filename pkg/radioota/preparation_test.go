@@ -472,10 +472,13 @@ func TestMissingBlockConfirmation(t *testing.T) {
 // Answers to HELLO lost after the restart: the candidate is still confirmed
 // before the station's 180-second rollback.
 func TestCandidateConfirmedAfterLostHellos(t *testing.T) {
-	for lost := 1; lost <= 2; lost++ {
+	for lost := 0; lost <= 2; lost++ {
 		p := preparedFake(0x54474732, "F4MLV-10")
 		p.chainRF = map[string]string{"RELAYY": "F4MLV-11"}
 		p.loseBootHellos, p.expireSessions = lost, true
+		if lost < 2 { // the answer to the activation is lost as well
+			p.fakeOTA.fault = "activate-timeout"
+		}
 		args := append(p.args(t, false), "--chain", "F4MLV-11:RELAYY")
 		var log bytes.Buffer
 		if err := runNative(args, &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign}); err != nil {

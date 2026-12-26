@@ -235,6 +235,37 @@ func (e *nativeEngine) hello(attempts int) (radioReply, error) {
 		}
 	}
 }
+
+// activate restarts the station on the candidate and opens a session there.
+// Its 180-second rollback timer runs from the restart, so a missing answer is
+// not asked for again blindly: a station that restarted opens a new session,
+// and one that never got the order still holds the current one.
+func (e *nativeEngine) activate(transferred uint32) (radioReply, error) {
+	for attempt := 1; ; attempt++ {
+		_, err := e.request(opWindowActivate, transferred, nil, e.normalTimeout, 1)
+		if err != nil && !errors.Is(err, errRadioTimeout) {
+			return radioReply{}, err
+		}
+		if err == nil || attempt == 3 {
+			break
+		}
+		e.emit("activation_ack_missing", nil)
+		r, err := e.helloOnce(1)
+		if err == nil {
+			return r, nil
+		}
+		var refused *protocolError
+		if errors.As(err, &refused) && refused.Status == statusBusy {
+			continue
+		}
+		if !errors.Is(err, errRadioTimeout) {
+			return r, err
+		}
+		break
+	}
+	e.clock.Sleep(5 * time.Second)
+	return e.hello(80)
+}
 func (e *nativeEngine) helloOnce(attempts int) (radioReply, error) {
 	previous := uint64(0)
 	b, err := os.ReadFile(e.counterFile)
@@ -890,15 +921,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	}
 	e.activationStarted = true
 	e.emit("activation_starting", nil)
-	_, err = e.request(opWindowActivate, transferred, nil, e.normalTimeout, 3)
-	if err != nil && !errors.Is(err, errRadioTimeout) {
-		return err
-	}
-	if err != nil {
-		e.emit("activation_ack_missing", nil)
-	}
-	e.clock.Sleep(5 * time.Second)
-	newReply, err := e.hello(80)
+	newReply, err := e.activate(transferred)
 	if err != nil {
 		return err
 	}
