@@ -75,6 +75,20 @@ export function otaStartPath(base, options, delta = null) {
   return `${base}/firmware${query.size ? `?${query}` : ''}`;
 }
 
+export const otaCampaignPath = (base, options, delta = null) => otaStartPath(base, options, delta).replace('/firmware?', '/campaign?');
+
+export function campaignText(campaign) {
+  const done = campaign.steps.filter(step => step.state === 'succeeded').length;
+  const state = {draft:'not started', running:'running', paused:'paused', stopped:'stopped', done:'finished'}[campaign.state] || campaign.state;
+  return `${state}, ${done} of ${campaign.steps.length} updated`;
+}
+export function campaignStepText(step) {
+  const how = [step.options?.delta_base ? 'patch' : 'complete image', step.options?.serve_from ? `sent by ${step.options.serve_from}` : '',
+    step.options?.depot_slot ? `kept in depot slot ${step.options.depot_slot}` : ''].filter(Boolean).join(', ');
+  const state = {pending:'waiting', running:'updating', succeeded:'done', failed:'failed'}[step.state] || step.state;
+  return `${step.target}: ${step.expected_version} (${how}), ${state}${step.error ? `: ${step.error}` : ''}`;
+}
+
 export async function otaImageDetails(file, subtle = globalThis.crypto?.subtle) {
   if (file.size < 256 || file.size > 1966080) throw new Error('Select an ESP32 application image between 256 and 1966080 bytes');
   const bytes = await file.arrayBuffer();

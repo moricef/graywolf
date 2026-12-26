@@ -42,7 +42,7 @@ func (s *Server) localRadioSF(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "select a detected serial port")
 		return
 	}
-	if err := s.otaBridgeConflict(r, port); err != nil {
+	if err := s.otaBridgeConflict(r.Context(), port); err != nil {
 		conflict(w, err.Error())
 		return
 	}

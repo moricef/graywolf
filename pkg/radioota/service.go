@@ -89,6 +89,8 @@ type Settings struct {
 	Normal                Profile  `json:"normal"`
 	TargetNormal          *Profile `json:"target_normal,omitempty"`
 	Transfer              Profile  `json:"transfer"`
+	// Campaigns is the operator's consent to update this station from a campaign.
+	Campaigns bool `json:"campaigns,omitempty"`
 }
 
 func (s Settings) Validate() error {
@@ -302,6 +304,10 @@ type Service struct {
 	stationKey func(string) (string, string, error)
 	jobs       map[string]*Job
 	active     string
+	launcher   Launcher
+	campaign   *Campaign
+	// campaignLoop: the runner goroutine has not returned yet.
+	campaignLoop bool
 }
 
 func (s *Service) SetControlKeyResolver(resolve func(string, string) (string, error)) {
@@ -341,6 +347,7 @@ func New(root string, runner Runner) *Service {
 			s.jobs[j.Target] = &copy
 		}
 	}
+	s.loadCampaign()
 	return s
 }
 func key(target string) string { s := sha256.Sum256([]byte(target)); return hex.EncodeToString(s[:]) }

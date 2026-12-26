@@ -232,3 +232,12 @@ test('a created patch is sent by its base, with its storage slot on 8 MB boards'
   assert.match(manifestText(job), /patch of 125772 bytes.*not yet verified/);
   assert.match(manifestText({...job, manifest_accepted:true}), /, verified by the station/);
 });
+
+test('a campaign step keeps the options of the update window', async () => {
+  const {otaCampaignPath, campaignText, campaignStepText} = await import('./radioOta.js');
+  assert.equal(otaCampaignPath('/radio-ota/A', {expected_version:'new', serve_from:'flgstf'}), '/radio-ota/A/campaign?expected_version=new&serve_from=FLGSTF');
+  const steps = [{target:'A', expected_version:'new', state:'succeeded', options:{delta_base:'ab'}}, {target:'B', expected_version:'new', state:'failed', error:'no reply', options:{serve_from:'A'}}];
+  assert.equal(campaignText({state:'stopped', steps}), 'stopped, 1 of 2 updated');
+  assert.equal(campaignStepText(steps[0]), 'A: new (patch), done');
+  assert.equal(campaignStepText(steps[1]), 'B: new (complete image, sent by A), failed: no reply');
+});

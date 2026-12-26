@@ -245,8 +245,8 @@ func TestRadioOTARelayIdentityComesFromItsControlKey(t *testing.T) {
 	}
 	// Settings already resolved must stay identical, otherwise starting after a
 	// successful preparation would resave them and mark the preparation stale.
-	if saved, _ := srv.ota().Settings("OATMAN"); !reflect.DeepEqual(srv.resolveRelayIdentities(req, saved), saved) {
-		t.Fatalf("resolved settings change again: %+v", srv.resolveRelayIdentities(req, saved))
+	if saved, _ := srv.ota().Settings("OATMAN"); !reflect.DeepEqual(srv.resolveRelayIdentities(req.Context(), saved), saved) {
+		t.Fatalf("resolved settings change again: %+v", srv.resolveRelayIdentities(req.Context(), saved))
 	}
 	for deadline := time.Now().Add(time.Second); srv.ota().Active(); {
 		if time.Now().After(deadline) {

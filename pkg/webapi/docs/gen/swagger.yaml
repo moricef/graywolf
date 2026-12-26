@@ -2891,6 +2891,49 @@ definitions:
       version:
         type: string
     type: object
+  radioota.Campaign:
+    properties:
+      created:
+        type: string
+      error:
+        type: string
+      from:
+        description: |-
+          From and To ("HH:MM", local time) bound when an update may start. Both
+          empty: any time. An update already started is not interrupted.
+        type: string
+      id:
+        type: string
+      state:
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/radioota.CampaignStep'
+        type: array
+      to:
+        type: string
+    type: object
+  radioota.CampaignStep:
+    properties:
+      error:
+        type: string
+      expected_version:
+        type: string
+      finished:
+        type: string
+      job_id:
+        type: string
+      options:
+        $ref: '#/definitions/radioota.Options'
+      sha256:
+        type: string
+      started:
+        type: string
+      state:
+        type: string
+      target:
+        type: string
+    type: object
   radioota.DeltaPackage:
     properties:
       base_sha256:
@@ -3109,6 +3152,9 @@ definitions:
     properties:
       bridge:
         type: string
+      campaigns:
+        description: Campaigns is the operator's consent to update this station from a campaign.
+        type: boolean
       chain:
         description: Chain lists further relays after Via, nearest first, towards the target.
         items:
@@ -8628,6 +8674,91 @@ paths:
       summary: Test rigctld connection
       tags:
         - ptt
+  /radio-ota-campaign:
+    delete:
+      operationId: removeRadioOTACampaign
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: 'null: no campaign is left'
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Remove a campaign that is not running, with the images it kept
+      tags:
+        - radio-ota
+    get:
+      operationId: getRadioOTACampaign
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+      security:
+        - CookieAuth: []
+      summary: Get the update campaign, null when there is none
+      tags:
+        - radio-ota
+  /radio-ota-campaign/pause:
+    post:
+      operationId: pauseRadioOTACampaign
+      parameters:
+        - description: Also pause the running transfer
+          in: query
+          name: now
+          type: boolean
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Pause the campaign after the running update, or at once
+      tags:
+        - radio-ota
+  /radio-ota-campaign/start:
+    post:
+      operationId: startRadioOTACampaign
+      parameters:
+        - description: Earliest local time an update may start, HH:MM
+          in: query
+          name: from
+          type: string
+        - description: Latest local time an update may start, HH:MM
+          in: query
+          name: to
+          type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Start or resume the campaign
+      tags:
+        - radio-ota
   /radio-ota-signing-key:
     delete:
       operationId: removeRadioOTASigningKey
@@ -8742,6 +8873,48 @@ paths:
       security:
         - CookieAuth: []
       summary: Get radio OTA station settings and progress
+      tags:
+        - radio-ota
+  /radio-ota/{target}/campaign:
+    post:
+      consumes:
+        - application/octet-stream
+      operationId: addRadioOTACampaignStep
+      parameters:
+        - description: Station RF identity
+          in: path
+          name: target
+          required: true
+          type: string
+        - description: Expected firmware version
+          in: query
+          name: expected_version
+          required: true
+          type: string
+        - description: Application image; same options as the firmware endpoint
+          in: body
+          name: firmware
+          required: true
+          schema:
+            type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "409":
+          description: The campaign is running
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Add one station update to the campaign; nothing is transmitted
       tags:
         - radio-ota
   /radio-ota/{target}/delta:

@@ -3,7 +3,8 @@
   import { untrack, tick } from 'svelte';
   import { rememberOtaDraft, otaDraft, discardOtaDraft, frequencyHz } from '../../../lib/remote_actions/radioOtaDrafts.js';
   import { Button, Input, Modal, Icon } from '@chrissnell/chonky-ui';
-  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, createOtaDelta, deltaManifestBytes, deltaText, deltaBlocker, deltaSendBlocker, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
+  import RadioOtaCampaign from './RadioOtaCampaign.svelte';
+  import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, otaCampaignPath, createOtaDelta, deltaManifestBytes, deltaText, deltaBlocker, deltaSendBlocker, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
   let { open = $bindable(false), target, credential } = $props();
   // A prop getter can depend on the whole parent conversation object. Buffer
   // primitive identity/open values so replacing that object for an incoming
@@ -15,6 +16,7 @@
   let cfg = $state(null), job = $state(null), firmware = $state(null);
   let err = $state(''), busy = $state(false), ready = $state(false), engineError = $state('');
   let pendingAction = $state('');
+  let campaignChanges = $state(0);
   let delta = $state(null), deltaBase = $state(null);
   // Bound, not derived: a one-way open attribute closes the panel at each status poll.
   let deltaOpen = $state(false);
@@ -253,6 +255,18 @@
     catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
     finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
   }
+  async function addToCampaign() {
+    if (busy || !firmware || !imageDetails || !options.expected_version.trim() || versionTooLong || deltaConflict || (delta && !delta.fits)) return;
+    const destination = target, requestGeneration = generation;
+    busy = true; err = '';
+    pendingAction = 'Adding this update to the campaign…';
+    try {
+      await otaRequest(otaCampaignPath(base, options, delta), {method:'POST', body:firmware, binary:true, signal:sessionController?.signal});
+      if (isCurrent(destination, requestGeneration)) campaignChanges++;
+    }
+    catch (e) { if (isCurrent(destination, requestGeneration) && e.name !== 'AbortError') err = e.message; }
+    finally { if (isCurrent(destination, requestGeneration)) { busy = false; pendingAction = ''; } }
+  }
   async function restartServer() {
     if (busy || !window.confirm(`Restart ${job.serve_from}, the station serving this transfer? ${target} keeps its progress; resume afterwards.`)) return;
     const destination = target, requestGeneration = generation;
@@ -336,6 +350,7 @@
               </div>
               {#if routeKeyNotice}<p role="status">{routeKeyNotice}</p>{/if}
             {/if}
+            <label><input type="checkbox" bind:checked={cfg.campaigns} disabled={running || busy} />Allow this station in update campaigns</label>
             <label><input type="checkbox" checked={!!cfg.target_normal} onchange={e=>{cfg.target_normal=e.currentTarget.checked?emptyProfile():null;frequencies.target_normal='';}} disabled={running || busy} />Target uses a different service profile</label>
             <div class="profiles">
               {#each [['normal', 'Controller / relay service profile'], ...(cfg.target_normal ? [['target_normal','Target service profile']]:[]), ['transfer', 'Temporary transfer profile']] as [name, title]}
@@ -492,10 +507,12 @@
           <div class="buttons">
             <Button variant="secondary" onclick={checkPreparation} disabled={!!deltaConflict || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running}>Check preparation</Button>
             <Button onclick={start} disabled={!!deltaConflict || (delta && !delta.fits) || editing || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || !ready || busy || running || versionTooLong}>{delta ? 'Install patch' : 'Update firmware'}</Button>
+            {#if cfg.campaigns}<Button variant="secondary" onclick={addToCampaign} disabled={!!deltaConflict || (delta && !delta.fits) || editing || options.exercise_confirm_timeout || !cfg.bridge || !otaBoard(cfg.target_board) || !firmware || !imageDetails || !options.expected_version.trim() || busy || versionTooLong}>Add to campaign</Button>{/if}
             {#if running}<Button variant="secondary" onclick={pause} disabled={!job.can_pause || busy}>Pause</Button>{/if}
             {#if running && job.serve_from}<Button variant="secondary" onclick={restartServer} disabled={busy}>Restart serving station</Button>{/if}
           </div>
           <details class="help"><summary>?</summary><p>Check preparation verifies the route and sends no firmware. {cfg.via ? 'Relays are unavailable for APRS traffic during the operation, which is limited to two hours. ' : ''}Closing this window leaves the transfer running in Graywolf.</p></details>
+          <RadioOtaCampaign refreshKey={campaignChanges} />
       {:else}<p>Loading station settings…</p>{/if}
     </div>
   </Modal.Body>

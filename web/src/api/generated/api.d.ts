@@ -1739,6 +1739,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/radio-ota-campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the update campaign, null when there is none */
+        get: operations["getRadioOTACampaign"];
+        put?: never;
+        post?: never;
+        /** Remove a campaign that is not running, with the images it kept */
+        delete: operations["removeRadioOTACampaign"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio-ota-campaign/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause the campaign after the running update, or at once */
+        post: operations["pauseRadioOTACampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio-ota-campaign/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start or resume the campaign */
+        post: operations["startRadioOTACampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/radio-ota-signing-key": {
         parameters: {
             query?: never;
@@ -1803,6 +1855,23 @@ export interface paths {
         get: operations["getRadioOTA"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radio-ota/{target}/campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add one station update to the campaign; nothing is transmitted */
+        post: operations["addRadioOTACampaignStep"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4169,6 +4238,30 @@ export interface components {
             running?: number;
             version?: string;
         };
+        "radioota.Campaign": {
+            created?: string;
+            error?: string;
+            /**
+             * @description From and To ("HH:MM", local time) bound when an update may start. Both
+             *     empty: any time. An update already started is not interrupted.
+             */
+            from?: string;
+            id?: string;
+            state?: string;
+            steps?: components["schemas"]["radioota.CampaignStep"][];
+            to?: string;
+        };
+        "radioota.CampaignStep": {
+            error?: string;
+            expected_version?: string;
+            finished?: string;
+            job_id?: string;
+            options?: components["schemas"]["radioota.Options"];
+            sha256?: string;
+            started?: string;
+            state?: string;
+            target?: string;
+        };
         "radioota.DeltaPackage": {
             base_sha256?: string;
             fits?: boolean;
@@ -4209,6 +4302,8 @@ export interface components {
             manifest_accepted?: boolean;
             manifest_unsupported?: boolean;
             options?: components["schemas"]["radioota.Options"];
+            /** @description PatchSize: a patch was sent instead of the complete image. */
+            patch_size?: number;
             phase?: string;
             post_install_verified?: boolean;
             preflight_verified?: boolean;
@@ -4252,6 +4347,13 @@ export interface components {
         };
         "radioota.Options": {
             /**
+             * @description DeltaBase sends the patch already created by CreateDelta from the image
+             *     with this SHA-256, instead of the complete image. DeltaSlot is the depot
+             *     slot that holds it on 8 MB boards (1 or 2); 4 MB boards have one patch area.
+             */
+            delta_base?: string;
+            delta_slot?: number;
+            /**
              * @description DepotSlot 1 or 2 stores the image in that slot of the station's image
              *     depot (8 MB boards) without installing it; 0 installs it as usual.
              *     ImageBoard is the board the image is built for, when it is not the station's.
@@ -4285,6 +4387,8 @@ export interface components {
         };
         "radioota.Settings": {
             bridge?: string;
+            /** @description Campaigns is the operator's consent to update this station from a campaign. */
+            campaigns?: boolean;
             /** @description Chain lists further relays after Via, nearest first, towards the target. */
             chain?: components["schemas"]["radioota.Hop"][];
             has_route_secret?: boolean;
@@ -11268,6 +11372,121 @@ export interface operations {
             };
         };
     };
+    getRadioOTACampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.Campaign"];
+                };
+            };
+        };
+    };
+    removeRadioOTACampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description null: no campaign is left */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.Campaign"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    pauseRadioOTACampaign: {
+        parameters: {
+            query?: {
+                /** @description Also pause the running transfer */
+                now?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.Campaign"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
+    startRadioOTACampaign: {
+        parameters: {
+            query?: {
+                /** @description Earliest local time an update may start, HH:MM */
+                from?: string;
+                /** @description Latest local time an update may start, HH:MM */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.Campaign"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
     getRadioOTASigningKey: {
         parameters: {
             query?: never;
@@ -11425,6 +11644,55 @@ export interface operations {
             };
         };
     };
+    addRadioOTACampaignStep: {
+        parameters: {
+            query: {
+                /** @description Expected firmware version */
+                expected_version: string;
+            };
+            header?: never;
+            path: {
+                /** @description Station RF identity */
+                target: string;
+            };
+            cookie?: never;
+        };
+        /** @description Application image; same options as the firmware endpoint */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["radioota.Campaign"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+            /** @description The campaign is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
     createRadioOTADelta: {
         parameters: {
             query: {
@@ -11526,6 +11794,10 @@ export interface operations {
                 require_offline?: boolean;
                 /** @description Validation only: withhold confirmation, observe rollback, reactivate and confirm */
                 exercise_confirm_timeout?: boolean;
+                /** @description SHA-256 of the running image: send the patch created from it instead of the complete image */
+                delta_base?: string;
+                /** @description Image depot slot (1 or 2) that holds the patch on 8 MB boards; default 1 */
+                delta_slot?: number;
             };
             header?: never;
             path: {

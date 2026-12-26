@@ -55,6 +55,7 @@ func (s *Server) ota() *radioota.Service {
 			}
 			return credential.SignedTarget, credential.SecretBase64URL, nil
 		})
+		s.radioOTA.SetLauncher(s.launchStoredRadioOTA)
 		s.radioOTA.SetCommandSigner(func(rf, signed, controller, command string) (string, uint64, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -104,18 +105,18 @@ func samePort(a, b string) bool {
 	}
 	return clean(a) == clean(b)
 }
-func (s *Server) otaBridgeConflict(r *http.Request, port string) error {
+func (s *Server) otaBridgeConflict(ctx context.Context, port string) error {
 	if s.otaTNC2Device != nil && samePort(port, s.otaTNC2Device()) {
 		return errors.New("this port is already assigned to the TNC2 transceiver; select a separate USB port for OTA")
 	}
-	cfg, _, err := s.store.GetTNC2Config(r.Context())
+	cfg, _, err := s.store.GetTNC2Config(ctx)
 	if err != nil {
 		return err
 	}
 	if samePort(port, cfg.SerialDevice) {
 		return errors.New("this port is assigned to TNC2")
 	}
-	rows, err := s.store.ListKissInterfaces(r.Context())
+	rows, err := s.store.ListKissInterfaces(ctx)
 	if err != nil {
 		return err
 	}
@@ -124,14 +125,14 @@ func (s *Server) otaBridgeConflict(r *http.Request, port string) error {
 			return errors.New("this port is assigned to an enabled KISS interface")
 		}
 	}
-	gps, err := s.store.GetGPSConfig(r.Context())
+	gps, err := s.store.GetGPSConfig(ctx)
 	if err != nil {
 		return err
 	}
 	if gps != nil && gps.Enabled && gps.SourceType == "serial" && samePort(port, gps.Device) {
 		return errors.New("this port is assigned to GPS")
 	}
-	beacons, err := s.store.ListBeacons(r.Context())
+	beacons, err := s.store.ListBeacons(ctx)
 	if err != nil {
 		return err
 	}
@@ -153,6 +154,11 @@ func (s *Server) registerRadioOTA(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/radio-ota/{target}/pause", s.pauseRadioOTA)
 	mux.HandleFunc("POST /api/radio-ota/{target}/restart-server", s.restartRadioOTAServer)
 	mux.HandleFunc("POST /api/radio-ota/{target}/route-key/reveal", s.revealRadioOTARouteKey)
+	mux.HandleFunc("POST /api/radio-ota/{target}/campaign", s.addRadioOTACampaignStep)
+	mux.HandleFunc("GET /api/radio-ota-campaign", s.getRadioOTACampaign)
+	mux.HandleFunc("POST /api/radio-ota-campaign/start", s.startRadioOTACampaign)
+	mux.HandleFunc("POST /api/radio-ota-campaign/pause", s.pauseRadioOTACampaign)
+	mux.HandleFunc("DELETE /api/radio-ota-campaign", s.removeRadioOTACampaign)
 	mux.HandleFunc("GET /api/radio-ota-signing-key", s.getRadioOTASigningKey)
 	mux.HandleFunc("POST /api/radio-ota-signing-key", s.generateRadioOTASigningKey)
 	mux.HandleFunc("GET /api/radio-ota-signing-key/export", s.exportRadioOTASigningKey)
@@ -328,12 +334,12 @@ func (s *Server) getRadioOTA(w http.ResponseWriter, r *http.Request) {
 // identity (its Station-tab Callsign-SSID): use it for the route and keep the
 // typed name as the RF recipient when the two differ. A name without a
 // control key is left unchanged; route preparation then reports the missing key.
-func (s *Server) resolveRelayIdentities(r *http.Request, cfg radioota.Settings) radioota.Settings {
+func (s *Server) resolveRelayIdentities(ctx context.Context, cfg radioota.Settings) radioota.Settings {
 	if cfg.Via == "" || s.remoteActions == nil {
 		return cfg
 	}
 	lookup := func(name string) (string, bool) {
-		row, err := s.remoteActions.Commands().GetByTarget(r.Context(), strings.ToUpper(strings.TrimSpace(name)))
+		row, err := s.remoteActions.Commands().GetByTarget(ctx, strings.ToUpper(strings.TrimSpace(name)))
 		if err != nil || row.SignedTarget == "" {
 			return "", false
 		}
@@ -384,11 +390,11 @@ func (s *Server) saveRadioOTA(w http.ResponseWriter, r *http.Request) {
 	}
 	s.otaPorts.Lock()
 	defer s.otaPorts.Unlock()
-	if err = s.otaBridgeConflict(r, cfg.Bridge); err != nil {
+	if err = s.otaBridgeConflict(r.Context(), cfg.Bridge); err != nil {
 		conflict(w, err.Error())
 		return
 	}
-	cfg = s.resolveRelayIdentities(r, cfg)
+	cfg = s.resolveRelayIdentities(r.Context(), cfg)
 	if err = s.ota().Save(target, cfg); err != nil {
 		if errors.Is(err, radioota.ErrBusy) {
 			conflict(w, err.Error())
@@ -442,16 +448,31 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 	if !ok {
 		return
 	}
+	opts, image, ok := s.readRadioOTARequest(w, r, preflight)
+	if !ok {
+		return
+	}
+	job, err := s.launchRadioOTA(r.Context(), target, image, opts)
+	if err != nil {
+		s.radioOTAError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+// readRadioOTARequest reads the firmware and the options of the update window.
+func (s *Server) readRadioOTARequest(w http.ResponseWriter, r *http.Request, preflight bool) (radioota.Options, []byte, bool) {
+	var none radioota.Options
 	opts := radioota.Options{PrepareRoute: true, PreflightOnly: preflight, ExpectedVersion: strings.TrimSpace(r.URL.Query().Get("expected_version")), ServeFrom: strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("serve_from"))), ImageBoard: strings.TrimSpace(r.URL.Query().Get("image_board"))}
 	if values, present := r.URL.Query()["delta_manifest"]; present {
 		if !preflight || len(values) != 1 || len(values[0]) != 224 {
 			badRequest(w, "delta_manifest requires one signed manifest for preparation only")
-			return
+			return none, nil, false
 		}
 		raw, err := base64.RawURLEncoding.Strict().DecodeString(values[0])
 		if err != nil || len(raw) != 168 {
 			badRequest(w, "invalid delta_manifest encoding")
-			return
+			return none, nil, false
 		}
 		opts.DeltaManifest = (*[168]byte)(raw)
 	}
@@ -459,7 +480,7 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 		slot, err := strconv.Atoi(v)
 		if err != nil || slot < 1 || slot > 2 {
 			badRequest(w, "depot_slot must be 1 or 2")
-			return
+			return none, nil, false
 		}
 		opts.DepotSlot = slot
 	}
@@ -470,7 +491,7 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 		slot, err := strconv.Atoi(v)
 		if err != nil || slot < 1 || slot > 2 {
 			badRequest(w, "delta_slot must be 1 or 2")
-			return
+			return none, nil, false
 		}
 		opts.DeltaSlot = slot
 	}
@@ -478,103 +499,123 @@ func (s *Server) startRadioOTAJob(w http.ResponseWriter, r *http.Request, prefli
 		if values, present := r.URL.Query()[name]; present {
 			if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
 				badRequest(w, "invalid boolean option: "+name)
-				return
+				return none, nil, false
 			}
 			*dst, _ = strconv.ParseBool(values[0])
 		}
 	}
 	if err := opts.Validate(); err != nil {
 		badRequest(w, err.Error())
-		return
+		return none, nil, false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, radioota.MaxImage)
 	image, err := io.ReadAll(r.Body)
 	if err != nil {
 		badRequest(w, "firmware exceeds the application slot size")
-		return
+		return none, nil, false
 	}
-	credential, err := s.remoteActions.Commands().GetByTarget(r.Context(), target)
-	if err != nil {
+	return opts, image, true
+}
+
+var errOTANoStation = errors.New("this station has no control key")
+
+type otaConflict struct{ error }
+type otaInternal struct {
+	what string
+	err  error
+}
+
+func (e otaInternal) Error() string { return e.what + ": " + e.err.Error() }
+
+func (s *Server) radioOTAError(w http.ResponseWriter, r *http.Request, err error) {
+	var busy otaConflict
+	var internal otaInternal
+	switch {
+	case errors.Is(err, errOTANoStation):
 		notFound(w)
-		return
+	case errors.As(err, &internal):
+		s.internalError(w, r, internal.what, internal.err)
+	case errors.As(err, &busy), errors.Is(err, radioota.ErrBusy), errors.Is(err, radioota.ErrCampaignRunning):
+		conflict(w, err.Error())
+	default:
+		badRequest(w, err.Error())
 	}
-	source, err := s.resolveOurCall(r.Context())
+}
+
+// launchStoredRadioOTA starts one update of a campaign.
+func (s *Server) launchStoredRadioOTA(target string, image []byte, opts radioota.Options) (*radioota.Job, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.launchRadioOTA(ctx, target, image, opts)
+}
+
+// launchRadioOTA resolves the stored identities and starts one update. The
+// update window and the campaigns share it.
+func (s *Server) launchRadioOTA(ctx context.Context, target string, image []byte, opts radioota.Options) (*radioota.Job, error) {
+	if s.remoteActions == nil {
+		return nil, errors.New("authenticated control is unavailable")
+	}
+	credential, err := s.remoteActions.Commands().GetByTarget(ctx, target)
 	if err != nil {
-		s.internalError(w, r, "read controller identity", err)
-		return
+		return nil, errOTANoStation
+	}
+	source, err := s.resolveOurCall(ctx)
+	if err != nil {
+		return nil, otaInternal{"read controller identity", err}
 	}
 	s.otaPorts.Lock()
 	defer s.otaPorts.Unlock()
 	cfg, err := s.ota().Settings(target)
 	if err != nil {
-		s.internalError(w, r, "read OTA settings", err)
-		return
+		return nil, otaInternal{"read OTA settings", err}
 	}
 	// Settings saved before relay names were resolved, or a relay whose control
 	// key changed since: route with the identities the keys record now.
-	if resolved := s.resolveRelayIdentities(r, cfg); !reflect.DeepEqual(resolved, cfg) {
+	if resolved := s.resolveRelayIdentities(ctx, cfg); !reflect.DeepEqual(resolved, cfg) {
 		if err = s.ota().Save(target, resolved); err != nil {
-			badRequest(w, err.Error())
-			return
+			return nil, err
 		}
 		if cfg, err = s.ota().Settings(target); err != nil {
-			s.internalError(w, r, "read OTA settings", err)
-			return
+			return nil, otaInternal{"read OTA settings", err}
 		}
 	}
-	if err = s.otaBridgeConflict(r, cfg.Bridge); err != nil {
-		conflict(w, err.Error())
-		return
+	if err = s.otaBridgeConflict(ctx, cfg.Bridge); err != nil {
+		return nil, otaConflict{err}
 	}
 	if cfg.Via != "" {
 		rf := cfg.RelayRecipient
 		if rf == "" {
 			rf = cfg.Via
 		}
-		relayCredential, e := s.remoteActions.Commands().GetByTarget(r.Context(), rf)
+		relayCredential, e := s.remoteActions.Commands().GetByTarget(ctx, rf)
 		if e != nil {
-			badRequest(w, "install the relay control key with its RF recipient and signed Callsign-SSID before preparing this route")
-			return
+			return nil, errors.New("install the relay control key with its RF recipient and signed Callsign-SSID before preparing this route")
 		}
 		if relayCredential.SignedTarget == credential.SignedTarget {
 			if rf == target || rf == source || rf == credential.SignedTarget || (cfg.Via != rf && cfg.Via != credential.SignedTarget) {
-				badRequest(w, "select a distinct tactical RF recipient for the shared-identity relay")
-				return
+				return nil, errors.New("select a distinct tactical RF recipient for the shared-identity relay")
 			}
 			if len(cfg.Chain) != 0 || (cfg.TargetNormal != nil && *cfg.TargetNormal != cfg.Normal) {
-				badRequest(w, "a shared station identity requires one relay on the common service profile")
-				return
+				return nil, errors.New("a shared station identity requires one relay on the common service profile")
 			}
 			if relayCredential.SecretBase64URL == credential.SecretBase64URL {
-				badRequest(w, "use distinct command keys for stations sharing a signed identity; the route key remains common")
-				return
+				return nil, errors.New("use distinct command keys for stations sharing a signed identity; the route key remains common")
 			}
 			opts.SharedRelayRF = rf
 		} else if relayCredential.SignedTarget != cfg.Via {
 			// Unreachable once identities are resolved above; kept as a guard.
-			badRequest(w, "relay "+rf+": its control key uses "+relayCredential.SignedTarget+", the route uses "+cfg.Via)
-			return
+			return nil, errors.New("relay " + rf + ": its control key uses " + relayCredential.SignedTarget + ", the route uses " + cfg.Via)
 		}
 		if rf == target || cfg.Via == source {
-			badRequest(w, "controller, relay and target must be distinct stations")
-			return
+			return nil, errors.New("controller, relay and target must be distinct stations")
 		}
 	}
-	if preflight {
+	if opts.PreflightOnly {
 		opts.ReplaceExisting = false
 		opts.RequireOffline = false
 		opts.ExerciseConfirmTimeout = false
 	}
-	job, err := s.ota().Start(target, source, credential.SignedTarget, credential.SecretBase64URL, image, opts)
-	if err != nil {
-		if errors.Is(err, radioota.ErrBusy) {
-			conflict(w, err.Error())
-		} else {
-			badRequest(w, err.Error())
-		}
-		return
-	}
-	writeJSON(w, http.StatusAccepted, job)
+	return s.ota().Start(target, source, credential.SignedTarget, credential.SecretBase64URL, image, opts)
 }
 
 // @Summary Pause a radio OTA job before activation

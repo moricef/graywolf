@@ -7370,6 +7370,144 @@
                 }
             }
         },
+        "/radio-ota-campaign": {
+            "get": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Get the update campaign, null when there is none",
+                "operationId": "getRadioOTACampaign",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.Campaign"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Remove a campaign that is not running, with the images it kept",
+                "operationId": "removeRadioOTACampaign",
+                "responses": {
+                    "200": {
+                        "description": "null: no campaign is left",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.Campaign"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota-campaign/pause": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Pause the campaign after the running update, or at once",
+                "operationId": "pauseRadioOTACampaign",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Also pause the running transfer",
+                        "name": "now",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.Campaign"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota-campaign/start": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Start or resume the campaign",
+                "operationId": "startRadioOTACampaign",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Earliest local time an update may start, HH:MM",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Latest local time an update may start, HH:MM",
+                        "name": "to",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.Campaign"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/radio-ota-signing-key": {
             "get": {
                 "security": [
@@ -7553,6 +7691,71 @@
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/radio-ota/{target}/campaign": {
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "radio-ota"
+                ],
+                "summary": "Add one station update to the campaign; nothing is transmitted",
+                "operationId": "addRadioOTACampaignStep",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Station RF identity",
+                        "name": "target",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Expected firmware version",
+                        "name": "expected_version",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "description": "Application image; same options as the firmware endpoint",
+                        "name": "firmware",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/radioota.Campaign"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The campaign is running",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
                         }
                     }
                 }
@@ -13385,6 +13588,68 @@
                 }
             }
         },
+        "radioota.Campaign": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "from": {
+                    "description": "From and To (\"HH:MM\", local time) bound when an update may start. Both\nempty: any time. An update already started is not interrupted.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/radioota.CampaignStep"
+                    }
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "radioota.CampaignStep": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "expected_version": {
+                    "type": "string"
+                },
+                "finished": {
+                    "type": "string"
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "options": {
+                    "$ref": "#/definitions/radioota.Options"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "started": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                }
+            }
+        },
         "radioota.DeltaPackage": {
             "type": "object",
             "properties": {
@@ -13691,6 +13956,10 @@
             "properties": {
                 "bridge": {
                     "type": "string"
+                },
+                "campaigns": {
+                    "description": "Campaigns is the operator's consent to update this station from a campaign.",
+                    "type": "boolean"
                 },
                 "chain": {
                     "description": "Chain lists further relays after Via, nearest first, towards the target.",
