@@ -420,3 +420,23 @@ func TestRelayChainArguments(t *testing.T) {
 		t.Fatal("chain accepted without a first relay")
 	}
 }
+
+// The answer to ABORT is lost each time: before the transfer, after the
+// confirmation and after the final readback. The update still succeeds.
+func TestUpdateSurvivesLostSessionEnd(t *testing.T) {
+	p := preparedFake(0x54474732, "F4MLV-10")
+	p.chainRF = map[string]string{"RELAYY": "F4MLV-11"}
+	p.loseAbortReply = true
+	args := append(p.args(t, false), "--chain", "F4MLV-11:RELAYY", "--replace-existing")
+	var log bytes.Buffer
+	err := runNative(args, &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	if n := strings.Count(log.String(), "session_end_unconfirmed"); n != 3 {
+		t.Fatalf("%d unconfirmed session ends, want 3", n)
+	}
+	if !strings.Contains(log.String(), "post_install_verified") {
+		t.Fatal("installation not verified")
+	}
+}

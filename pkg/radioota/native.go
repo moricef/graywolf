@@ -182,6 +182,29 @@ func (e *nativeEngine) request(op byte, offset uint32, payload []byte, timeout t
 	}
 	return zero, fmt.Errorf("%w: op=%d offset=%d", errRadioTimeout, op, offset)
 }
+
+// endSession closes the station's session with ABORT. The station answers once,
+// then ignores the closed session: when that answer is lost, repeating ABORT
+// can never succeed. A station that missed every request closes its session by
+// itself after 60 s without a command, so the next HELLO is valid either way.
+func (e *nativeEngine) endSession() error {
+	end := e.clock.Now().Add(65 * time.Second)
+	_, err := e.request(opAbort, 0, nil, 0, 3)
+	if !errors.Is(err, errRadioTimeout) {
+		return err
+	}
+	e.emit("session_end_unconfirmed", nil)
+	for e.clock.Now().Before(end) {
+		if err = e.checkPause(); err != nil {
+			return err
+		}
+		if err = e.maintainRendezvous(); err != nil {
+			return err
+		}
+		e.clock.Sleep(100 * time.Millisecond)
+	}
+	return nil
+}
 func (e *nativeEngine) hello(attempts int) (radioReply, error) {
 	previous := uint64(0)
 	b, err := os.ReadFile(e.counterFile)
@@ -711,7 +734,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	}
 
 	if opts.ReplaceExisting {
-		if _, err = e.request(opAbort, 0, nil, 0, 16); err != nil {
+		if err = e.endSession(); err != nil {
 			return err
 		}
 		e.emit("previous_candidate_discarded", nil)
@@ -906,7 +929,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	}
 	// The image has been confirmed. This existing protocol closes the session
 	// with ABORT; never use it for a non-destructive preflight.
-	if _, err = e.request(opAbort, 0, nil, 0, 16); err != nil {
+	if err = e.endSession(); err != nil {
 		return err
 	}
 	finalReply, err := e.hello(80)
@@ -926,8 +949,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 			return err
 		}
 	}
-	_, err = e.request(opAbort, 0, nil, 0, 16)
-	return err
+	return e.endSession()
 }
 
 // nativeRunner uses only the Go serial implementation already shipped in

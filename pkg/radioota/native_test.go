@@ -86,6 +86,8 @@ type fakeOTA struct {
 	busyAfterOff  time.Duration
 	busyUntil     time.Time
 	loseBaudReply bool
+	// loseAbortReply: ABORT closes the session, but its answer never arrives.
+	loseAbortReply, sessionClosed bool
 }
 
 func newFakeOTA(board uint32) *fakeOTA {
@@ -241,12 +243,13 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			p.manifestReady = false // a new session forgets the verified manifest
 			p.depot = 0             // and addresses the application slot
 			p.lastCounter = offset
+			p.sessionClosed = false
 			p.nonce[0]++
 			p.nonce[7] = 99
 			if first && p.firstNonce != nil {
 				p.nonce = *p.firstNonce
 			}
-		} else if !bytes.Equal(raw[5:13], p.nonce[:]) {
+		} else if p.sessionClosed || !bytes.Equal(raw[5:13], p.nonce[:]) {
 			return len(b), nil
 		}
 		switch op {
@@ -299,6 +302,10 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 		case 5:
 			p.committed = 0
 			p.mask = 0
+			if p.loseAbortReply {
+				p.sessionClosed = true
+				return len(b), nil
+			}
 		case opStatus:
 			if offset == signedManifestV1 && p.signing {
 				saved := p.committed
