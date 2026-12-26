@@ -150,6 +150,15 @@
 <p>After an interruption, create the same patch again and restart: the transfer resumes at the last saved page. An interrupted reconstruction starts again from the patch already received.</p>
 <p>Bench tests of 25 December 2026: one Heltec V3.2 directly, one TTGO with table P2 through a relay. Altered patch refused, relay and station restarts, rollback, reactivation and confirmation. The QRP Labs board is not tested.</p>
 <p>Bench test of 26 December 2026: patch installed on the TTGO with table P2 through two relays, after two automatic rollbacks caused by lost answers. Use a Graywolf version later than <code>rxt-74212ff9</code> for a chain. A relay in eco mode (<code>EM=ON</code>) ignores OTA commands: send it <code>EM=OFF</code> before the update.</p>
+<h3 id="campaigns">Updating several stations: campaigns</h3>
+<p>A campaign updates several stations one after the other, without further action.</p>
+<ol>
+<li>In the OTA window of each station, tick <b>Allow this station in update campaigns</b>, prepare the update as usual and click <b>Add to campaign</b>.</li>
+<li>In the campaign panel, set a time window if needed, then start.</li>
+</ol>
+<p>The campaign stops at the first error. It can be paused at any time and never resumes by itself after Graywolf restarts. Each station is activated and confirmed separately, with the usual rollback.</p>
+<p><b>Shared transfer.</b> The option <b>Send an image once to the stations that take the same one</b> transmits the complete image once to a group of two to four stations. The controller must hear them directly, without a relay; they need the same OTA radio settings and firmware OTA2.8 or later. They all leave APRS service during this transfer. A station that drops out keeps the pages it received, and gets the rest during its own update.</p>
+
 <h3>Replacing the key</h3>
 <p>A station holds two keys. Install the new public key as <b>Key 2</b> on every station, replace the key in Graywolf (export the old one, remove it, create or restore the new one), then remove the old one from <b>Key 1</b>. USB, Web Flasher and ElegantOTA updates do not go through the signature.</p>
 <p>Bench tests of 14 and 15 December 2026 (two TTGO, one Heltec V3.2): refusals checked by the station, key removed at resume, activation and reactivation, unreadable settings, and a signed update served from a depot with rollback, reactivation and confirmation. No field validation.</p>

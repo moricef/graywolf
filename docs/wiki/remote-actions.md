@@ -406,6 +406,24 @@ actual profiles/power/versions before any RF test; software checks do not
 validate the new Go implementation on cards.
 
 
+### Campaigns and group transfers
+
+`pkg/radioota/campaign.go` runs stored updates one at a time: per-station
+consent (`Settings.Campaigns`), optional time window, stop at the first error,
+no automatic resume after a restart. Images are kept in `radio-ota/campaign/`.
+REST: `POST /api/radio-ota/{target}/campaign`, `GET`/`DELETE
+/api/radio-ota-campaign`, `POST …/start` and `…/pause`.
+
+With `broadcast=true`, `campaign_group.go` first sends an image shared by two
+to four pending steps once (`group.go`). Each station has its own
+authenticated session, manifest and `WINDOW_START`, then a signed `GROUP_JOIN`
+(46) carrying a random 8-byte group identifier. `GROUP_DATA` (47) and
+`GROUP_PARITY` (48) carry that identifier and no key: the SHA-256 of the
+manifest is what protects the image. After each page the controller asks every
+station for its bitmap and sends as many Cauchy Reed-Solomon rows over GF(256)
+as the worst one has holes. Nothing is activated by the group transfer. If it
+fails, the individual steps still run.
+
 ### Route preparation and non-destructive preflight
 
 Native OTA diagnostics include `usb_tx`, `usb_tx_complete`, `usb_read`,

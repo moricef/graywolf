@@ -150,6 +150,15 @@
 <p>Après une interruption, recréer le même correctif et relancer : le transfert reprend à la dernière page enregistrée. Une reconstruction interrompue recommence depuis le correctif déjà reçu.</p>
 <p>Essais sur banc du 25 décembre 2026 : une Heltec V3.2 en direct, une TTGO avec la table P2 à travers un relais. Correctif modifié refusé, redémarrage du relais et de la station, retour arrière, réactivation et confirmation. La QRP Labs n’est pas essayée.</p>
 <p>Essai sur banc du 26 décembre 2026 : correctif installé sur la TTGO en table P2 à travers deux relais, après deux retours automatiques à l’ancienne image dus à des réponses perdues. Utiliser une version de Graywolf postérieure à <code>rxt-74212ff9</code> pour une chaîne. Un relais en mode éco (<code>EM=ON</code>) ignore les commandes OTA : lui envoyer <code>EM=OFF</code> avant la mise à jour.</p>
+<h3 id="campagnes">Mettre à jour plusieurs stations : les campagnes</h3>
+<p>Une campagne met à jour plusieurs stations l’une après l’autre, sans autre intervention.</p>
+<ol>
+<li>Dans la fenêtre OTA de chaque station, cocher <b>Allow this station in update campaigns</b>, puis préparer la mise à jour comme d’habitude et cliquer sur <b>Add to campaign</b>.</li>
+<li>Dans le panneau de campagne, indiquer si besoin un créneau horaire, puis démarrer.</li>
+</ol>
+<p>La campagne s’arrête à la première erreur. Elle peut être mise en pause à tout moment et ne repart jamais seule après un redémarrage de Graywolf. Chaque station est activée et confirmée séparément, avec le retour arrière habituel.</p>
+<p><b>Envoi groupé.</b> L’option <b>Send an image once to the stations that take the same one</b> transmet une seule fois l’image complète à un groupe de deux à quatre stations. Elles doivent être reçues directement par le contrôleur, sans relais, avoir les mêmes réglages radio OTA et exécuter le firmware OTA2.8 ou plus récent. Pendant cet envoi, elles quittent toutes le service APRS. Une station qui décroche garde les pages reçues ; le reste lui est envoyé lors de sa propre mise à jour.</p>
+
 <h3>Remplacer la clé</h3>
 <p>Une station garde deux clés. Installer la nouvelle clé publique en <b>Key 2</b> sur toutes les stations, remplacer la clé dans Graywolf (exporter l’ancienne, la supprimer, créer ou restaurer la nouvelle), puis retirer l’ancienne de <b>Key 1</b>. Une mise à jour d’USB, du Web Flasher ou d’ElegantOTA ne passe pas par la signature.</p>
 <p>Essais sur banc des 14 et 15 décembre 2026 (deux TTGO, une Heltec V3.2) : refus vérifiés par la station, clé retirée à la reprise, à l’activation et à la réactivation, réglages illisibles, et mise à jour signée servie depuis un dépôt, avec rollback, réactivation et confirmation. Pas de validation terrain.</p>
