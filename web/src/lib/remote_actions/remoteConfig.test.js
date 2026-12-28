@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REMOTE_SETTINGS, REMOTE_SECTIONS, answerValue, valueText, findSetting, readCommand, setCommands, fingerprint, signingKeyCommands, MAX_COMMAND_LENGTH } from './remoteConfig.js';
+import { REMOTE_SETTINGS, REMOTE_SECTIONS, answerValue, valueText, findSetting, readCommand, setCommands, fingerprint, signingKeyCommands, MAX_COMMAND_LENGTH, settingsState } from './remoteConfig.js';
 
 test('every setting fits a command', () => {
   for (const s of REMOTE_SETTINGS) {
@@ -63,4 +63,28 @@ test('answers and values', () => {
   assert.equal(valueText(findSetting('beacon.sendViaRF'), true), '1');
   assert.equal(valueText(findSetting('tnc.kissProtocol'), '0'), '0');
   assert.equal(valueText(findSetting('tnc.kissProtocol'), '1'), '1');
+});
+
+test('changes not saved and radio change not confirmed', () => {
+  let id = 0;
+  const out = (command) => ({ id: ++id, direction: 'out', text: `!RC1:A:6V:${command}:dfv-pUj9KwIeukOQ` });
+  const inp = (text) => ({ id: ++id, direction: 'in', text: `${text} *sp*` });
+  const list = [out('CFG=OTHER.REBOOTMODETIME,?'), inp('other.rebootModeTime=12')];
+  assert.deepEqual(settingsState(list), { unsaved: [], confirm: false });
+  list.push(out('CFG=OTHER.REBOOTMODETIME,6'));
+  assert.deepEqual(settingsState(list).unsaved, []);
+  list.push(inp('other.rebootModeTime=6'));
+  assert.deepEqual(settingsState(list), { unsaved: ['Periodic reboot interval (hours)'], confirm: false });
+  list.push(inp('CFG NOTHING TO CONFIRM'));
+  assert.equal(settingsState(list).unsaved.length, 1);
+  list.push(out('COMMIT'), inp('New Config Saved'));
+  assert.deepEqual(settingsState(list), { unsaved: [], confirm: false });
+  list.push(out('CFG=LORA.POWER,19'), inp('lora.power=19 LINK AFTER COMMIT+RESTART'), out('COMMIT'), inp('New Config Saved, radio link after RESTART'));
+  assert.deepEqual(settingsState([...list].reverse()), { unsaved: [], confirm: true });
+  list.push(out('RESTART'), inp('Restarting'));
+  assert.equal(settingsState(list).confirm, true);
+  list.push(out('CFG=CONFIRM'), inp('CFG CONFIRMED'));
+  assert.equal(settingsState(list).confirm, false);
+  list.push(out('CFG=LORA.POWER,99'), inp('CFG RANGE'), out('CFG=BEACON.COMMENT,a'), inp('beacon.comment=a'), out('RESTART'), inp('Restarting'));
+  assert.deepEqual(settingsState(list), { unsaved: [], confirm: false });
 });

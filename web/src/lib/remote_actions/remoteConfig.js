@@ -163,3 +163,31 @@ export function answerValue(setting, text) {
   if (!clean.toLowerCase().startsWith(prefix)) return null;
   return clean.slice(prefix.length).replace(/ LINK AFTER COMMIT\+RESTART$/, '');
 }
+
+// What the station still has to be told about its settings, deduced from the
+// messages of one conversation, any order:
+//   unsaved   settings changed in memory and not written by COMMIT
+//   confirm   a saved radio change waits for RESTART, then CFG=CONFIRM
+// A read answers like a write, so a change counts only if it was sent.
+export function settingsState(list) {
+  const sent = new Set(), unsaved = new Set();
+  let confirm = false;
+  for (const m of [...list].sort((a, b) => a.id - b.id)) {
+    const text = String(m.text ?? '');
+    if (m.direction === 'out') {
+      const write = /^!RC1:[^:]+:[^:]+:CFG=([^:,+]+)\+?,([^:]*):/i.exec(text);
+      if (write && write[2] !== '?') sent.add(write[1].toLowerCase());
+      continue;
+    }
+    const answer = text.replace(/\s*\*[a-z]{2}\*\s*$/, '');
+    const name = /^([A-Za-z0-9_.]+)=/.exec(answer)?.[1].toLowerCase();
+    if (name && sent.delete(name)) unsaved.add(findSetting(name)?.label ?? name);
+    else if (/^new config saved/i.test(answer)) {
+      unsaved.clear();
+      if (/radio link after restart/i.test(answer)) confirm = true;
+    } else if (/^restarting$/i.test(answer)) unsaved.clear();
+    else if (answer === 'CFG RESTART FIRST') confirm = true;
+    else if (answer === 'CFG CONFIRMED' || answer === 'CFG NOTHING TO CONFIRM') confirm = false;
+  }
+  return { unsaved: [...unsaved], confirm };
+}

@@ -6,7 +6,7 @@
   import { remoteActionsStore } from '../../../lib/remote_actions/store.svelte.js';
   import { refreshNow } from '../../../lib/messagesTransport.js';
   import { messages } from '../../../lib/messagesStore.svelte.js';
-  import { REMOTE_SETTINGS, REMOTE_SECTIONS, findSetting, readCommand, setCommands, signingKeyCommands, answerValue, valueText } from '../../../lib/remote_actions/remoteConfig.js';
+  import { REMOTE_SETTINGS, REMOTE_SECTIONS, findSetting, readCommand, setCommands, signingKeyCommands, answerValue, valueText, settingsState } from '../../../lib/remote_actions/remoteConfig.js';
   import { otaRequest } from '../../../lib/remote_actions/radioOta.js';
   import { getMessage } from '../../../api/messages.js';
 
@@ -44,6 +44,9 @@
     if (setting.kind === 'bool') return currentValue === '1' ? 'On' : 'Off';
     return currentValue;
   });
+
+  const pending = $derived(settingsState([...messages.messageById.values()]
+    .filter((m) => String(m.thread_key).toUpperCase() === String(target).toUpperCase())));
 
   // Fill the field with the value the station reported.
   $effect(() => {
@@ -156,9 +159,15 @@
   <div class="buttons">
     <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={() => queue([readCommand(setting.name)], false)}>Read</Button>
     <Button variant={setting.link ? 'danger' : 'secondary'} size="sm" disabled={sending || disabled} onclick={write}>{sending ? 'Sending…' : 'Set'}</Button>
-    <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={() => queue(['CFG=CONFIRM'], false)}>Confirm radio change</Button>
+    <Button variant="secondary" size="sm" disabled={sending || disabled || !pending.confirm} onclick={() => queue(['CFG=CONFIRM'], false)}>Confirm radio change</Button>
   </div>
-  <p class="note">Set changes the value in the station memory at once (radio link settings: after Restart). Save config keeps it after a restart.</p>
+  {#if pending.unsaved.length}
+    <p class="unsaved" role="status">Not saved yet: {pending.unsaved.join(', ')}. Press Save config, or the change is lost at the next restart.</p>
+  {/if}
+  {#if pending.confirm}
+    <p class="unsaved" role="status">Radio change saved: press Restart if not done yet, then Confirm radio change within 10 minutes.</p>
+  {/if}
+  <p class="note">Set changes the value in the station memory at once (radio link settings: after Restart). Save config keeps it after a restart; until then, the station's own web page still shows the old value. Confirm radio change is only for radio link settings.</p>
 
   <div class="key-row">
     <span>Operator signing key, slot</span>
@@ -181,5 +190,6 @@
   .current { margin: 0; font-size: 12px; }
   .buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+  .unsaved { margin: 0; font-size: 12px; font-weight: 600; color: var(--color-warning, #d08700); }
   .note { margin: 0; font-size: 11px; color: var(--color-text-muted); }
 </style>

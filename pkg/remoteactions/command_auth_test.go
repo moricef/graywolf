@@ -379,6 +379,7 @@ func TestNormalizeRemoteCommandConfigValueKeepsCase(t *testing.T) {
 		"cfg=lora.txformat,?":               "CFG=LORA.TXFORMAT,?",
 		"CFG=CONFIRM":                       "CFG=CONFIRM",
 		"test=burst,5,10,30":                "TEST=BURST,5,10,30",
+		"test=burst,9,1,200,433775,500,5":   "TEST=BURST,9,1,200,433775,500,5",
 		"TEST=?":                            "TEST=?",
 		"key=1,7,A,abcDEF_-xyz0123456789Qw": "KEY=1,7,A,abcDEF_-xyz0123456789Qw",
 	}

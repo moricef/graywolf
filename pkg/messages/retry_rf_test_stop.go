@@ -15,7 +15,7 @@ import (
 // the usual 30 s does with the default 5 s + 10 s cycle.
 var (
 	rfTestStopText  = regexp.MustCompile(`^!RC1:[^:]+:[^:]+:TEST=STOP:`)
-	rfTestBurstText = regexp.MustCompile(`^!RC1:[^:]+:[^:]+:TEST=BURST(?:,(\d{1,3}),(\d{1,3}),\d{1,3})?:`)
+	rfTestBurstText = regexp.MustCompile(`^!RC1:[^:]+:[^:]+:TEST=BURST(?:,(\d{1,3}),(\d{1,3}),\d{1,3}(?:,\d{1,7},\d{1,3},\d{1,2})?)?:`)
 )
 
 func isRFTestStop(text string) bool { return rfTestStopText.MatchString(text) }
@@ -33,7 +33,7 @@ func (r *RetryManager) rfTestStopDelay(ctx context.Context, row *configstore.Mes
 	}
 	delay := time.Duration(on+off) * 1500 * time.Millisecond
 	// Room for the acknowledgement of a relayed command; the test itself
-	// lasts 180 s at most.
+	// lasts 300 s at most.
 	return min(max(delay, 15*time.Second), 60*time.Second)
 }
 

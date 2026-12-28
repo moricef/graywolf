@@ -380,6 +380,7 @@ func TestRetry_RFTestStopAvoidsBursts(t *testing.T) {
 		{"!RC1:A:5X:TEST=BURST,5,15,90" + tag, 30 * time.Second},
 		{"!RC1:A:5X:TEST=BURST,1,5,90" + tag, 15 * time.Second},
 		{"!RC1:A:5X:TEST=BURST,60,60,180" + tag, 60 * time.Second},
+		{"!RC1:A:5X:TEST=BURST,10,20,300,433775,500,7" + tag, 45 * time.Second},
 	} {
 		rig := buildRetry(t, FallbackPolicyRFOnly)
 		ctx := context.Background()
