@@ -1140,7 +1140,7 @@
       <FormField
         label="Baud Rate"
         id="kiss-usb-baud"
-        hint="Serial line speed. Must match the TNC's configured baud rate. Default 9600."
+        hint="Serial line speed. Must match the TNC's configured baud rate. Default 9600. BLE ignores this setting."
       >
         <Select id="kiss-usb-baud" bind:value={form.baud_rate} options={baudRateOptions} />
       </FormField>
@@ -1168,14 +1168,14 @@
       <FormField
         label="Serial Device"
         id="kiss-serial"
-        hint="Port the KISS TNC is attached to. Linux: /dev/ttyUSB0 or /dev/ttyACM0. macOS: /dev/cu.usbserial-*. Windows: COM1, COM3. Pick from Detected ports above, or type it here."
+        hint="Port the KISS TNC is attached to. Linux: /dev/ttyUSB0 or /dev/ttyACM0. macOS: /dev/cu.usbserial-*. Windows: COM1, COM3. For a Linux BLE KISS radio or TD-BL1, enter ble://AA:BB:CC:DD:EE:FF using its Bluetooth address."
       >
         <Input id="kiss-serial" bind:value={form.serial_device} placeholder="/dev/ttyUSB0 or COM3" />
       </FormField>
       <FormField
         label="Baud Rate"
         id="kiss-baud"
-        hint="Serial line speed. Must match the TNC's configured baud rate. Default 9600."
+        hint="Serial line speed. Must match the TNC's configured baud rate. Default 9600. BLE ignores this setting."
       >
         <Select id="kiss-baud" bind:value={form.baud_rate} options={baudRateOptions} />
       </FormField>

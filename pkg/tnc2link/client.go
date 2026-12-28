@@ -7,14 +7,19 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/chrissnell/graywolf/pkg/blegatt"
 	"github.com/chrissnell/graywolf/pkg/internal/backoff"
 	"github.com/chrissnell/graywolf/pkg/internal/tcpstall"
 	"github.com/chrissnell/graywolf/pkg/tnc2"
 	"go.bug.st/serial"
 )
+
+// openBLE opens ble:// endpoints; tests replace it.
+var openBLE = blegatt.Open
 
 const (
 	TransportTCP    = "tcp"
@@ -161,6 +166,9 @@ func (c *Client) open(ctx context.Context) (io.ReadWriteCloser, error) {
 			_ = tcpstall.Set(conn, 20*time.Second)
 		}
 		return conn, err
+	}
+	if strings.HasPrefix(c.cfg.Device, "ble://") {
+		return openBLE(ctx, c.cfg.Device, true)
 	}
 	return serial.Open(c.cfg.Device, &serial.Mode{
 		BaudRate: int(c.cfg.BaudRate),

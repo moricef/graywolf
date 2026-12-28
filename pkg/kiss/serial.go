@@ -12,16 +12,22 @@ package kiss
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/chrissnell/graywolf/pkg/blegatt"
 	"github.com/chrissnell/graywolf/pkg/internal/backoff"
 	"github.com/chrissnell/graywolf/pkg/tncprofile"
 	"go.bug.st/serial"
 )
+
+// openBLE opens ble:// endpoints; tests replace it.
+var openBLE = blegatt.Open
 
 // OpenFunc is the type of SerialConfig.OpenFunc. Exported so build-tagged
 // factories in other packages can return it without duplicating the
@@ -256,7 +262,17 @@ func (s *SerialSupervisor) run(parent context.Context) {
 			sessionCancel()
 			return requested
 		}
-		port, err := s.open(s.cfg.Device, s.cfg.BaudRate)
+		var port io.ReadWriteCloser
+		var err error
+		if strings.HasPrefix(s.cfg.Device, "ble://") {
+			if s.cfg.InitProfile != "" {
+				err = fmt.Errorf("BLE KISS requires the native initialization profile")
+			} else {
+				port, err = openBLE(sessionCtx, s.cfg.Device, false)
+			}
+		} else {
+			port, err = s.open(s.cfg.Device, s.cfg.BaudRate)
+		}
 		if err == nil {
 			initialized, initErr := tncprofile.InitializeWithRadioBaud(sessionCtx, port, s.cfg.InitProfile, s.cfg.RadioBaudRate)
 			if initErr != nil {
@@ -305,6 +321,11 @@ func (s *SerialSupervisor) run(parent context.Context) {
 			"device", s.cfg.Device, "baud", s.cfg.BaudRate)
 
 		serveErr := s.srv.ServeTransport(sessionCtx, port)
+		// ServeTransport closes the port only on cancellation. After a clean
+		// EOF it must still be released: a BLE link left open keeps its BlueZ
+		// notification registration, and every later session would then
+		// receive each notification twice.
+		_ = port.Close()
 		requested := finishSession()
 		s.mu.Lock()
 		s.connectedSince = 0

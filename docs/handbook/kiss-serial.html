@@ -185,6 +185,29 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6015", ATTRS{seria
       </div>
     </div>
 
+    <h2 id="ble-gatt">Bluetooth LE (GATT) Radios on Linux</h2>
+
+    <p>
+      On Linux, graywolf can reach a radio or TNC that exposes the BLE KISS
+      data service, or a TD-BL1 adapter, directly over Bluetooth Low Energy
+      through BlueZ. In <strong>Serial Device</strong>, enter
+      <code>ble://</code> followed by the device's Bluetooth address, for
+      example <code>ble://AA:BB:CC:DD:EE:FF</code>.
+    </p>
+
+    <ul>
+      <li>The Bluetooth adapter must be powered on
+        (<code>bluetoothctl power on</code>). If the radio is not yet known
+        to BlueZ, graywolf scans for it for up to 18 seconds.</li>
+      <li>The baud rate is ignored.</li>
+      <li>The radio must already be in KISS mode: leave the initialization
+        profile on <strong>Native</strong>. Any other profile is refused.</li>
+      <li>If the radio disconnects, graywolf reconnects automatically, as
+        for a serial port.</li>
+      <li>This is not available on macOS, Windows or Android builds. On
+        Android, use <a href="kiss-bluetooth.html">KISS over Bluetooth</a>.</li>
+    </ul>
+
     <h2>Baud Rate</h2>
 
     <p>

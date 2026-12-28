@@ -74,7 +74,7 @@
       <label for="tnc2-baud">Serial baud rate</label>
       <Input id="tnc2-baud" type="number" min="1" bind:value={config.serial_baud} disabled={loading || saving} />
     </div>
-    <p class="hint">Both connections can receive. Leave an address or device empty to disable that connection.</p>
+    <p class="hint">For a Linux BLE tracker in TNC2 mode (Nordic UART), enter ble://AA:BB:CC:DD:EE:FF as the serial device. BLE ignores the baud rate. Both connections can receive. Leave an address or device empty to disable that connection.</p>
   </Box>
   <Box title="Transmission">
     <div class="fields">

@@ -49,7 +49,10 @@ channel. For example:
 
 For a serial-connected transceiver, select **Serial** as the transmit
 transport and enter its device and baud rate in Settings → TNC2 (or use the
-equivalent flags in a headless deployment). The configured source
+equivalent flags in a headless deployment). On Linux, a BLE tracker in TNC2
+mode is reached by entering `ble://AA:BB:CC:DD:EE:FF` as the serial device:
+`pkg/blegatt` opens its Nordic UART service through BlueZ and the baud rate
+is ignored. The configured source
 must match the source in each submitted packet exactly. The byte limit is the
 peer's input-record limit; 255 is the current CA2RXU TNC2 buffer limit.
 Packets containing CR or LF are rejected because either byte would split the
