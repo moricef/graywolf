@@ -80,16 +80,17 @@ requires reviewing supported Linux distributions and validating real artifacts.
 
 ### macOS build host and target architectures
 
-Both macOS modem builds use `macos-15-intel`. The amd64 binary builds for
-`x86_64-apple-darwin`; Apple Silicon cross-compiles for
-`aarch64-apple-darwin` using the same runner's Apple SDK and Clang. Hosted
-macOS ARM capacity shortages cancelled the October 28 build before assigning
-a runner, so native ARM runners are no longer required for packaging.
+Both macOS modem builds use `macos-15`, the hosted ARM64 runner. Apple Silicon
+builds for `aarch64-apple-darwin`; the amd64 binary cross-compiles for
+`x86_64-apple-darwin` with the same Apple SDK and Clang. Either runner type can
+be out of capacity: ARM runners were on October 28, 2026, and `macos-15-intel`
+runners repeatedly were from December 26 to 29, so the label may have to change
+again. Both targets build on either type.
 
-A pre-build guard verifies an Intel host and resolves `SDKROOT` through
+A pre-build guard verifies the ARM64 host and resolves `SDKROOT` through
 `xcrun`. A post-build `lipo -archs` guard verifies the actual Mach-O binary is
-exactly x86_64 or arm64 as requested. ARM binaries are not runtime-tested on
-the Intel host. Cache keys include both the Rust target and runner label.
+exactly x86_64 or arm64 as requested. Intel binaries are not runtime-tested on
+the ARM host. Cache keys include both the Rust target and runner label.
 Rust documents this cross-compilation path in
 https://doc.rust-lang.org/rustc/platform-support/apple-darwin.html.
 
