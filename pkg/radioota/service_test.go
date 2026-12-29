@@ -408,6 +408,7 @@ func TestTargetBoardRequiredAndImageFamily(t *testing.T) {
 		{"ttgo-lora32-v21", 0, "0x54474732"},
 		{"heltec-v3", 9, "0x484C5633"},
 		{"qrp-labs-lightgateway-plus", 9, "0x51524C50"},
+		{"lilygo-t-beam-1w", 9, "0x54423157"},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			b := image()

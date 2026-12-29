@@ -116,6 +116,8 @@ func boardName(id uint32) string {
 		return "Heltec V3"
 	case 0x51524C50:
 		return "QRP Labs LightGateway Plus"
+	case 0x54423157:
+		return "LilyGO T-Beam 1W"
 	}
 	return fmt.Sprintf("unknown board 0x%08x", id)
 }

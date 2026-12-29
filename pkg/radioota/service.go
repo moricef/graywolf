@@ -60,8 +60,10 @@ func TargetBoard(model string) (Board, error) {
 		return Board{0x484C5633, 9}, nil
 	case "qrp-labs-lightgateway-plus":
 		return Board{0x51524C50, 9}, nil
+	case "lilygo-t-beam-1w":
+		return Board{0x54423157, 9}, nil
 	default:
-		return Board{}, errors.New("select the target board: TTGO LoRa32 V2.1, Heltec V3 or QRP Labs LightGateway Plus")
+		return Board{}, errors.New("select the target board: TTGO LoRa32 V2.1, Heltec V3, QRP Labs LightGateway Plus or LilyGO T-Beam 1W")
 	}
 }
 
@@ -555,8 +557,8 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 		if opts.DepotSlot != 1 && opts.DepotSlot != 2 {
 			return nil, errors.New("depot slot must be 1 or 2")
 		}
-		if cfg.TargetBoard != "heltec-v3" && cfg.TargetBoard != "qrp-labs-lightgateway-plus" {
-			return nil, errors.New("the image depot exists only on 8 MB boards (Heltec V3, QRP Labs LightGateway Plus)")
+		if cfg.TargetBoard == "ttgo-lora32-v21" {
+			return nil, errors.New("the image depot exists only on boards with at least 8 MB (Heltec V3, QRP Labs LightGateway Plus, LilyGO T-Beam 1W)")
 		}
 		if opts.ImageBoard != "" {
 			imageModel = opts.ImageBoard

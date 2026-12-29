@@ -118,6 +118,7 @@ export const otaBoards = [
   {value:'ttgo-lora32-v21', label:'TTGO LoRa32 V2.1', validation:'Validated over RF: direct, relayed and served updates.'},
   {value:'heltec-v3', label:'Heltec V3', validation:'Validated over RF as image depot and serving station.'},
   {value:'qrp-labs-lightgateway-plus', label:'QRP Labs LightGateway Plus', validation:'Updated over RF in the field.'},
+  {value:'lilygo-t-beam-1w', label:'LilyGO T-Beam 1W', validation:'Not updated over RF yet.'},
 ];
 export const otaBoard = value => otaBoards.find(board => board.value === value);
 

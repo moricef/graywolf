@@ -1093,7 +1093,7 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 		return err
 	}
 	board, err := strconv.ParseUint(boardText, 0, 32)
-	if err != nil || (board != 0x54474732 && board != 0x484c5633 && board != 0x51524c50) {
+	if err != nil || !knownBoardID(uint32(board)) {
 		return errors.New("invalid target board ID")
 	}
 	loadKey := func(path string) ([]byte, error) {

@@ -474,7 +474,7 @@
                 <option value="">Same board as {target}</option>
                 {#each otaBoards as board}<option value={board.value}>{board.label}</option>{/each}
               </select>
-              <details class="help"><summary>?</summary><p>Image depot of 8 MB boards (Heltec V3, QRP Labs): the image is checked but never installed, and the station can then serve it to neighbours of that board.</p></details>
+              <details class="help"><summary>?</summary><p>Image depot of boards with at least 8 MB (Heltec V3, QRP Labs, T-Beam 1W): the image is checked but never installed, and the station can then serve it to neighbours of that board.</p></details>
             {/if}
             <label><input type="checkbox" bind:checked={options.replace_existing} /> Discard the previous inactive candidate (erases its resume point)</label>
             <label><input type="checkbox" bind:checked={options.require_offline} /> Require target offline (Wi-Fi off, no active IP interface)</label>

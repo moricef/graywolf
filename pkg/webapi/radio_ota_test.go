@@ -373,7 +373,7 @@ func TestRadioOTANormalOptionsAndExplicitVersion(t *testing.T) {
 }
 
 func TestRadioOTABoardSelectionAndFamily(t *testing.T) {
-	for _, model := range []string{"ttgo-lora32-v21", "heltec-v3", "qrp-labs-lightgateway-plus"} {
+	for _, model := range []string{"ttgo-lora32-v21", "heltec-v3", "qrp-labs-lightgateway-plus", "lilygo-t-beam-1w"} {
 		t.Run(model, func(t *testing.T) {
 			srv, mux := newRemoteCommandTestServer(t, nil)
 			created := createTestCommandCredential(t, mux)

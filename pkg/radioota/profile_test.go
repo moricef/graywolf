@@ -17,7 +17,7 @@ func TestSF5SF6Settings(t *testing.T) {
 			t.Fatalf("SF%d validity wrong", sf)
 		}
 	}
-	for _, model := range []string{"ttgo-lora32-v21", "heltec-v3", "qrp-labs-lightgateway-plus"} {
+	for _, model := range []string{"ttgo-lora32-v21", "heltec-v3", "qrp-labs-lightgateway-plus", "lilygo-t-beam-1w"} {
 		for _, sf := range []int{5, 6, 7} {
 			cfg := settings()
 			cfg.TargetBoard = model

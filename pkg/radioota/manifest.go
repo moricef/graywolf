@@ -49,7 +49,7 @@ type Manifest struct {
 }
 
 func knownBoardID(id uint32) bool {
-	return id == 0x54474732 || id == 0x484C5633 || id == 0x51524C50
+	return id == 0x54474732 || id == 0x484C5633 || id == 0x51524C50 || id == 0x54423157
 }
 
 // validManifestVersion refuses rather than truncates: the firmware compares
@@ -193,8 +193,8 @@ func (m Manifest) matchesCandidate(image []byte, board uint32, version string) b
 	return m.Board == board && m.Version == version && m.Size == uint32(len(image)) && m.SHA256 == sha256.Sum256(image)
 }
 
-// ImageBoard reads the board marker the OTA builds embed. Heltec V3 and QRP
-// Labs LightGateway Plus share the ESP32-S3 header, so the chip check alone
+// ImageBoard reads the board marker the OTA builds embed. Heltec V3, QRP Labs
+// LightGateway Plus and T-Beam 1W share the ESP32-S3 header: the chip check alone
 // cannot tell them apart; an image without exactly one marker is not signed.
 func ImageBoard(image []byte) (uint32, error) {
 	marker := []byte(imageBoardMarker)

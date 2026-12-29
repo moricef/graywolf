@@ -501,7 +501,7 @@ func nativeArgs(t *testing.T, p *fakeOTA) []string {
 }
 func TestNativeCompleteCycleWithoutPython(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // No external executables can be found.
-	for _, board := range []uint32{0x54474732, 0x484c5633, 0x51524c50} {
+	for _, board := range []uint32{0x54474732, 0x484c5633, 0x51524c50, 0x54423157} {
 		for _, relay := range []string{"", "F4MLV-10"} {
 			t.Run(fmt.Sprintf("%x/%s", board, relay), func(t *testing.T) {
 				p := newFakeOTA(board)

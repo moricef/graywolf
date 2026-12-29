@@ -97,7 +97,7 @@ test('body-read cancellation and transport errors are not mistaken for bad JSON'
 });
 
 test('SF5/SF6 are selectable for SX126x targets, never for TTGO target profiles',()=>{
- for(const board of ['heltec-v3','qrp-labs-lightgateway-plus']) {
+ for(const board of ['heltec-v3','qrp-labs-lightgateway-plus','lilygo-t-beam-1w']) {
   for(const profile of ['normal','target_normal','transfer']) assert.deepEqual(otaSpreadingFactors(board,profile),[5,6,7,8,9,10,11,12]);
  }
  for(const profile of ['normal','target_normal','transfer']) assert.deepEqual(otaSpreadingFactors('ttgo-lora32-v21',profile),[7,8,9,10,11,12]);
