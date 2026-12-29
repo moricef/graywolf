@@ -45,13 +45,8 @@ jobs:
             arch: armv7
             platform: linux
             use_cross: true
-          # Both macOS binaries are built on the ARM64 runner; its SDK also
-          # targets Intel. Intel runners were often never assigned.
-          - os: macos-15
-            target: x86_64-apple-darwin
-            arch: amd64
-            platform: darwin
-            use_cross: false
+          # One hosted ARM64 runner builds both macOS binaries: its SDK also
+          # targets Intel, and there is only one scarce runner to wait for.
           - os: macos-15
             target: aarch64-apple-darwin
             arch: arm64
@@ -74,7 +69,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.target }}${{ matrix.platform == 'darwin' && ',x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -175,14 +170,19 @@ jobs:
           RUSTFLAGS: ${{ matrix.platform == 'windows' && matrix.arch == '386' && '-C target-feature=+crt-static' || '' }}
         run: cargo build --release --target ${{ matrix.target }} --bin graywolf-modem
 
-      - name: Verify macOS binary architecture
+      - name: Build macOS Intel binary
         if: matrix.platform == 'darwin'
         env:
-          EXPECTED_ARCH: ${{ matrix.arch == 'amd64' && 'x86_64' || 'arm64' }}
+          GRAYWOLF_VERSION: ${{ steps.ver.outputs.version }}
+          GRAYWOLF_GIT_COMMIT: ${{ steps.ver.outputs.commit }}
+        run: cargo build --release --target x86_64-apple-darwin --bin graywolf-modem
+
+      - name: Verify macOS binary architectures
+        if: matrix.platform == 'darwin'
         run: |
-          binary="target/${{ matrix.target }}/release/graywolf-modem"
-          file "$binary"
-          test "$(lipo -archs "$binary")" = "$EXPECTED_ARCH"
+          file target/*-apple-darwin/release/graywolf-modem
+          test "$(lipo -archs target/aarch64-apple-darwin/release/graywolf-modem)" = "arm64"
+          test "$(lipo -archs target/x86_64-apple-darwin/release/graywolf-modem)" = "x86_64"
 
       - name: Verify Linux amd64 runtime baseline
         if: matrix.platform == 'linux' && matrix.arch == 'amd64'
@@ -208,6 +208,14 @@ jobs:
         with:
           name: rust-${{ matrix.platform }}-${{ matrix.arch }}
           path: target/${{ matrix.target }}/release/graywolf-modem
+          retention-days: 1
+
+      - name: Upload macOS Intel binary
+        if: matrix.platform == 'darwin'
+        uses: actions/upload-artifact@v5
+        with:
+          name: rust-darwin-amd64
+          path: target/x86_64-apple-darwin/release/graywolf-modem
           retention-days: 1
 
       - name: Upload Rust binary (Windows)

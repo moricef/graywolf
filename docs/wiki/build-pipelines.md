@@ -80,12 +80,12 @@ requires reviewing supported Linux distributions and validating real artifacts.
 
 ### macOS build host and target architectures
 
-Both macOS modem builds use `macos-15`, the hosted ARM64 runner. Apple Silicon
+One `macos-15` job, on the hosted ARM64 runner, builds both macOS modems. Apple Silicon
 builds for `aarch64-apple-darwin`; the amd64 binary cross-compiles for
 `x86_64-apple-darwin` with the same Apple SDK and Clang. Either runner type can
 be out of capacity: ARM runners were on October 28, 2026, and `macos-15-intel`
 runners repeatedly were from December 26 to 29, so the label may have to change
-again. Both targets build on either type.
+again. Both targets build on either type, and one job means one runner to wait for.
 
 A pre-build guard verifies the ARM64 host and resolves `SDKROOT` through
 `xcrun`. A post-build `lipo -archs` guard verifies the actual Mach-O binary is
