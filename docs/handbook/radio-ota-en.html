@@ -4,9 +4,24 @@
 <p class="note">First update? Start with the <a href="https://github.com/moricef/LoRa_APRS_iGate/blob/feature/rf-test/docs/LORA_OTA_OPERATOR.pdf">one-page guide</a>.</p>
 <p>Graywolf sends new firmware to a LoRa APRS iGate or digipeater over radio, without Wi-Fi or physical access to the station: directly, or through one or more relays. The transfer is built into Graywolf; no external script is needed.</p>
 
+<h2>Find an answer</h2>
+<table>
+<tr><th>Question</th><th>Where</th></tr>
+<tr><td>How do I do a first update?</td><td><a href="https://github.com/moricef/LoRa_APRS_iGate/blob/feature/rf-test/docs/LORA_OTA_OPERATOR.pdf">One-page guide</a></td></tr>
+<tr><td>What does this message mean? The transfer stopped, what now?</td><td><a href="#troubleshooting">Troubleshooting</a></td></tr>
+<tr><td>How far did an attempt get, and did it succeed?</td><td><a href="#read-log">Read the log of an attempt</a></td></tr>
+<tr><td>How do I put my signing key on a remote station?</td><td><a href="#install-key">Install the public key on each station</a></td></tr>
+<tr><td>How do I update several stations?</td><td><a href="#campaigns">Campaigns</a></td></tr>
+</table>
+<h3>Three different keys</h3>
+<table>
+<tr><th>Key</th><th>What it does</th><th>Needed</th></tr>
+<tr><td><b>Command key</b></td><td>Lets Graywolf send signed commands to a station. It is set on the station and in <b>Key settings</b>.</td><td>Always</td></tr>
+<tr><td><b>Route key</b></td><td>Protects a transfer that goes through relays. The same key is on every relay and on the target. See <a href="#route-key">The route key</a>.</td><td>With a relay only</td></tr>
+<tr><td><b>Operator signing key</b></td><td>Proves that a firmware image comes from you. Graywolf keeps the private part; the stations receive the public part. See <a href="#signed-images">Operator-signed images</a>.</td><td>Optional</td></tr>
+</table>
+
 <h2>1. Requirements</h2>
-<p>Saving a direct route or changing relays keeps the route key already saved for this target when the key field is blank. A direct transfer does not use this key. Before a relayed transfer, compare its fingerprint with the relay and target; enter a replacement only if that route uses another key.</p>
-<p>For a relayed transfer, a target-specific key takes precedence. Otherwise Graywolf uses the saved network route key, if available. Compare its fingerprint on the boards. In <b>View / edit radio settings</b>, <b>Reveal saved route key</b> shows the existing key so you can copy it to a new board without generating another key. It is also available on a direct route, although direct transfers do not use it.</p>
 <ul>
 <li><b>The unified OTA firmware</b> on every board of the route: controller, relays and target. Version <code>4.0.2RXT-OTA2.2</code> or later, available from the <a href="https://moricef.github.io/LoRa_APRS_iGate/">Web Flasher</a> for TTGO LoRa32 V2.1, Heltec V3.2 and QRP Labs LightGateway Plus. The same firmware serves the three roles; the role comes from the configuration.</li>
 <li><b>A controller</b>: one of these boards, connected by USB to the computer running Graywolf. Graywolf uses its built-in USB bridge; the usual TNC2 link does not carry the blocks.</li>
@@ -36,11 +51,13 @@
 <p>Save with <b>Save OTA settings</b>. A relay does not need its own update to be configured: Graywolf gives it its role by signed command when the target is updated.</p>
 <p class="note"><b>Tactical callsign changed on site</b>: neither the command key nor the route key is invalidated. Route roles use the boards' Callsign-SSID, and the route key depends on no name. Only update the on-air name in Graywolf: the target's conversation, or, for a relay, the RF recipient of its control key (<b>Key settings</b>) and its name in <b>Relay</b> or <b>Further relays</b>.</p>
 <p class="note"><b>Callsign-SSID changed on a board</b>: signed commands cover that Callsign-SSID. Update the signed identity of that station's control key in Graywolf (<b>Key settings</b>); otherwise the board answers <code>AUTH FAILED</code>. Routes then take that identity on their own.</p>
-<p class="note"><b>Two different settings windows:</b> <b>Key settings</b> configures authenticated commands. The relay fields above belong to <b>Update firmware over LoRa → View / edit radio settings</b> in Graywolf, not to the board’s Remote Management page. First obtain a successful signed command for each station using the <a href="authenticated-control-en.html">authenticated-control guide</a>, then prepare the OTA route.</p><h3>The route key</h3>
+<p class="note"><b>Two different settings windows:</b> <b>Key settings</b> configures authenticated commands. The relay fields above belong to <b>Update firmware over LoRa → View / edit radio settings</b> in Graywolf, not to the board’s Remote Management page. First obtain a successful signed command for each station using the <a href="authenticated-control-en.html">authenticated-control guide</a>, then prepare the OTA route.</p><h3 id="route-key">The route key</h3>
 <figure><img src="assets/radio-ota/02-route-key.png" alt="Route key: once saved, an empty field keeps it. Generate is for initial provisioning only."><figcaption>Route key: once saved, an empty field keeps it. Generate is for initial provisioning only.</figcaption></figure>
 <p>For an existing route, reuse its key: never generate a new one for each transfer. <b>Generate route key (initial setup)</b> is for initial provisioning only: the new key must then be installed in the WebUI of each relay and of the target before any update. Graywolf never sends it over radio.</p><p>After <b>Save OTA settings</b>, reopen the settings and leave <b>Shared route key</b> empty. Compare <b>Saved key fingerprint</b> below it with <b>Route key installed — fingerprint</b> under <b>Radio update route key</b> on each relay and on the target. All must match. The command-key fingerprint is checked separately in <b>Key settings</b>.</p>
+<p>Saving a direct route or changing relays keeps the route key already saved for this target when the key field is blank. A direct transfer does not use this key. Before a relayed transfer, compare its fingerprint with the relay and target; enter a replacement only if that route uses another key.</p>
+<p>For a relayed transfer, a target-specific key takes precedence. Otherwise Graywolf uses the saved network route key, if available. Compare its fingerprint on the boards. In <b>View / edit radio settings</b>, <b>Reveal saved route key</b> shows the existing key so you can copy it to a new board without generating another key. It is also available on a direct route, although direct transfers do not use it.</p>
 
-<h2>3. Start an update</h2>
+<h2 id="start">3. Start an update</h2>
 <ol>
 <li>Select the published file of the target's board, ending in <code>-ota-app.bin</code> (or the <code>firmware.bin</code> of its OTA variant if you compiled it). Never a <code>-full.bin</code> file.</li>
 <li>Enter <b>Expected firmware version</b>: the version the new image will report, for example <code>4.0.2RXT-OTA2.2</code>.</li>
@@ -78,7 +95,7 @@
 <p>In <b>Settings → TNC2 → Local radio</b>, choose the controller's USB console and click <b>Read radio</b>. For a target that receives at SF7 and transmits at SF12, set the controller to RX SF12 and TX SF7 and click <b>Save radio</b>. The receive and transmit frequencies must be equal or at least 125 kHz apart. The controller restarts and Graywolf reads back the settings over USB. In Messages, send <code>CFG=CONFIRM</code> within the target's confirmation interval. Return to TNC2 settings in the same browser tab and use <b>Restore original settings</b>.</p>
 <p>The panel uses <code>LOCALRADIO</code> for separate RX and TX frequencies in Hz, spreading factors and coding rates. Firmware that supports only <code>LOCALSF</code> exposes SF. Both stations must apply separate RX and TX profiles even when their frequencies match.</p>
 
-<h2>6. Troubleshooting</h2>
+<h2 id="troubleshooting">6. Troubleshooting</h2>
 <p>If Graywolf does not answer an interface request, an error appears after 15 seconds (60 seconds when uploading an image), and the buttons are released. Close and reopen the OTA window to read the current attempt before retrying: the server may already have accepted the request. Closing the window cancels its pending browser requests only; it does not pause a radio transfer or erase its saved progress.</p>
 <table>
 <tr><th>Message or symptom</th><th>Check</th></tr>
@@ -88,16 +105,29 @@
 <tr><td>target is not offline</td><td>The target has Wi-Fi: uncheck <b>Require target offline</b>.</td></tr>
 <tr><td>radio response timeout: op=… offset=…</td><td>The link was lost more than five times. <code>offset</code> is the number of bytes already stored: resume with the same file, <b>Discard</b> unchecked, on a higher SF or a quieter frequency.</td></tr>
 <tr><td>CRC ERROR in transfer.jsonl</td><td>The controller received a damaged LoRa frame, from any station. Lost blocks are requested again; the line alone does not explain a failure.</td></tr>
-<tr><td>AUTH FAILED</td><td>The command key, or the signed identity in <b>Key settings</b>: it must be the board’s Callsign-SSID, not its tactical name.</td></tr>
+<tr><td>AUTH FAILED to every signed command</td><td>The command key, or the signed identity in <b>Key settings</b>: it must be the board’s Callsign-SSID, not its tactical name.</td></tr>
+<tr><td>AUTH FAILED to one command only, while others such as EM=OFF work</td><td>The station’s firmware is too old for that command; the key is good. Send <code>?APRSV</code> to read its version. <b>Install signing key</b> and <b>Remote settings</b> need 4.0.2RXT-OTA2.4 or later: update the station first, with <b>Send unsigned</b> ticked.</td></tr>
 <tr><td>?RCC … in the conversation</td><td>Nothing to do: Graywolf asks the station for its command counter before the first signed command. No setting is changed.</td></tr>
 <tr><td>Radio restoration could not be confirmed</td><td>Read back the profile of each relay and of the controller. A relay returns to its profile by itself after 60 seconds without a keepalive.</td></tr>
 </table>
 
+<h3 id="read-log">Read the log of an attempt</h3>
+<p>Open the attempt’s <code>transfer.jsonl</code> in a text editor (its folder is given under USB diagnostics below) and search from the end of the file. The last <code>page_committed</code> line gives the progress:</p>
+<p><code>{"event":"page_committed","time":1798510637.867,"total":1823792,"written":757760}</code></p>
+<p>Progress is <code>written</code> ÷ <code>total</code> × 100, here 41.5 %. After a resume, <code>written</code> includes what the station had already stored. These lines tell how the attempt went:</p>
+<table>
+<tr><th>Line</th><th>Meaning</th></tr>
+<tr><td>link_lost</td><td>Link lost. Graywolf resumes by itself, five times at most.</td></tr>
+<tr><td>activation_starting</td><td>The image is complete; the station is about to restart on it.</td></tr>
+<tr><td>radio_confirmed</td><td>The new version is confirmed.</td></tr>
+<tr><td>post_install_verified</td><td>The installation was read back and verified: success.</td></tr>
+<tr><td>engine_failed</td><td>The attempt stopped; the line gives the reason.</td></tr>
+</table>
+<p>If the window did not show the end of an update, send <code>?APRSV</code> to the station: its answer gives the version it is running.</p>
+
 <h3>USB diagnostics</h3>
 <p>Each new check or update records the USB bridge exchanges in its <code>transfer.jsonl</code>. On Windows, the default location is <code>C:\ProgramData\Graywolf\radio-ota\transfers\&lt;attempt-id&gt;\transfer.jsonl</code>. With a custom configuration database location, the <code>radio-ota</code> directory is beside <code>graywolf.db</code>. Use the folder for the attempt you are diagnosing.</p>
 <p>The trace includes commands, bridge replies such as <code>TXDONE</code>, partial serial lines and read/write errors. RF frame contents and long encoded tokens are omitted or redacted. A completed USB write means the serial driver accepted the command, not that the radio transmitted it. <code>bridge_tx_timeout</code> means Graywolf did not receive the controller's <code>TXDONE</code> confirmation within the allowed time; it is not proof that the target lost the RF packet. Send <b>transfer.jsonl only</b> for diagnosis, not the whole attempt folder, which may contain credentials. Do not open PuTTY on the controller port during the update: Graywolf owns that port.</p>
-<h2>Validation status</h2>
-<p>Bench run on 14-15 November 2026: three TTGO LoRa32 V2.1, one relay, target on another service profile (433.775 / 434.100 MHz). Full image transferred in two sessions with resume from the stored point, five link losses recovered, activation, confirmation and readback succeeded. No field validation.</p>
 <h2>Install from another station’s image depot</h2>
 <p>Bench example: GENATX (Heltec V3.2, F4MLV-15) stores a TTGO image without booting it. Only BALEST (TTGO, F4MLV-16) is updated. Graywolf remains in control through F4MLV-2. GENATX must hear BALEST directly; do not configure GENATX as a relay. Both stations need authenticated control entries.</p>
 <ol><li><b>Load the depot.</b> Open the OTA window for GENATX. Select Heltec V3 as <b>Target board</b> and choose the TTGO application file. Leave <b>Served by</b> empty. Set <b>Destination</b> to <b>Keep in GENATX's image depot, slot 1 (not installed)</b> and <b>Image built for</b> to TTGO LoRa32 V2.1. Enter the version reported by the TTGO image and click <b>Update firmware</b>. Wait for storage verification.</li>
@@ -123,7 +153,7 @@
 <li>Click <b>Export backup</b> at once and keep <code>graywolf-ota-signing-key.json</code> with your keys, offline. It holds the secret key. Without it, losing the key means visiting every station that requires it.</li>
 <li>On another Graywolf, <b>Restore a backup</b> installs the same key. Graywolf never replaces an existing key: remove it first with <b>Remove from Graywolf</b>.</li>
 </ol>
-<h3>Install the public key on each station</h3>
+<h3 id="install-key">Install the public key on each station</h3>
 <p><b>Over LoRa</b>, with iGate firmware 4.0.2RXT-OTA2.4 or later: open the station’s conversation in <b>Messages</b>, click ⚡, and in <b>Remote settings</b> choose the slot, then <b>Install signing key</b>. Graywolf sends the key in two signed messages; the station answers <code>KEY SAVED &lt;slot&gt; &lt;id&gt; &lt;fingerprint&gt;</code>, which must match Graywolf’s. A key already in the slot is replaced. To make signatures mandatory, send <code>KEY=REQUIRED,1</code> in <b>Authenticated command</b>; <b>Read keys</b> shows the keys and the policy. A station on OTA2.3 cannot receive the key by radio: update it first with an unsigned image, then install the key.</p>
 <p><b>Locally</b>, on any firmware from <code>fw-ota2.3-20261215</code>:</p>
 <ol>
@@ -170,4 +200,6 @@
 <p>A station holds two keys. Install the new public key as <b>Key 2</b> on every station, replace the key in Graywolf (export the old one, remove it, create or restore the new one), then remove the old one from <b>Key 1</b>. USB, Web Flasher and ElegantOTA updates do not go through the signature.</p>
 <p>Bench tests of 14 and 15 December 2026 (two TTGO, one Heltec V3.2): refusals checked by the station, key removed at resume, activation and reactivation, unreadable settings, and a signed update served from a depot with rollback, reactivation and confirmation. No field validation.</p>
 </section>
+<h2>Validation status</h2>
+<p>Bench run on 14-15 November 2026: three TTGO LoRa32 V2.1, one relay, target on another service profile (433.775 / 434.100 MHz). Full image transferred in two sessions with resume from the stored point, five link losses recovered, activation, confirmation and readback succeeded. No field validation.</p>
 </body></html>

@@ -539,7 +539,11 @@
         command envelope or an iGate storage error. The firmware console logs
         <code>Remote command authentication rejected: ...</code> with the
         precise reason. With the current RXT firmware, an already-consumed
-        counter is ignored separately and does not produce this reply.</li>
+        counter is ignored separately and does not produce this reply.
+        If other signed commands work, the station's firmware is too old for
+        this one: send <code>?APRSV</code> to read its version.
+        <strong>Remote settings</strong> and <strong>Install signing
+        key</strong> need 4.0.2RXT-OTA2.4 or later.</li>
       <li><strong>No reply:</strong> check the selected route, channel and
         iGate transport restrictions. A source that is not the authorized
         controller can be ignored without an authentication-error reply.</li>

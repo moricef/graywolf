@@ -28,7 +28,7 @@ try {
         a.setAttribute('href', GUIDES[name] ? PUBLIC + GUIDES[name] : new URL(href, PUBLIC).href);
         if (hash && !GUIDES[name]) a.setAttribute('href', a.getAttribute('href').split('#')[0] + '#' + hash);
       }
-      return [...document.querySelectorAll('a[href]')].map(a => a.href).filter(u => u.startsWith('file:'));
+      return [...document.querySelectorAll('a[href]:not([href^="#"])')].map(a => a.href).filter(u => u.startsWith('file:'));
     }, { PUBLIC, GUIDES });
     if (leaked.length) throw new Error(`${html}: local links remain: ${leaked.join(', ')}`);
     await page.pdf({ path: resolve('docs/handbook', pdf), format: 'A4', printBackground: true });
