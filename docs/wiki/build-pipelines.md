@@ -51,7 +51,7 @@ package filenames and do not use a `make bump-*` target or add an in-app
 versioned release note.
 
 Run `release.yml` with `workflow_dispatch` on the RXT branch, confirm its
-`headSha`, wait for all jobs to pass, download `snapshot-packages`, and verify
+`headSha`, wait for all jobs to pass (the macOS one may be missing, see below), download `snapshot-packages`, and verify
 `sha256sum -c checksums.txt`. Only then tag that same commit and attach those
 verified artifacts to a GitHub pre-release. An `rxt-*` tag intentionally does
 not trigger `release.yml`: the workflow's publication trigger is limited to
@@ -86,6 +86,10 @@ builds for `aarch64-apple-darwin`; the amd64 binary cross-compiles for
 be out of capacity: ARM runners were on October 28, 2026, and `macos-15-intel`
 runners repeatedly were from December 26 to 29, so the label may have to change
 again. Both targets build on either type, and one job means one runner to wait for.
+
+A `workflow_dispatch` build goes on without the macOS packages when no runner is
+assigned (GitHub gives up after about 15 minutes); re-running the failed job later
+builds them. A `v*` release still requires every target.
 
 A pre-build guard verifies the ARM64 host and resolves `SDKROOT` through
 `xcrun`. A post-build `lipo -archs` guard verifies the actual Mach-O binary is
