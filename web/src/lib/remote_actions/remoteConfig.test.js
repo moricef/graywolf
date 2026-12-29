@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REMOTE_SETTINGS, REMOTE_SECTIONS, answerValue, valueText, findSetting, readCommand, setCommands, fingerprint, signingKeyCommands, MAX_COMMAND_LENGTH, settingsState } from './remoteConfig.js';
+import { REMOTE_SETTINGS, REMOTE_SECTIONS, answerValue, valueText, findSetting, readCommand, setCommands, fingerprint, signingKeyCommands, MAX_COMMAND_LENGTH, settingsState, firmwareVersion, acceptsSigningKey } from './remoteConfig.js';
 
 test('every setting fits a command', () => {
   for (const s of REMOTE_SETTINGS) {
@@ -87,4 +87,17 @@ test('changes not saved and radio change not confirmed', () => {
   assert.equal(settingsState(list).confirm, false);
   list.push(out('CFG=LORA.POWER,99'), inp('CFG RANGE'), out('CFG=BEACON.COMMENT,a'), inp('beacon.comment=a'), out('RESTART'), inp('Restarting'));
   assert.deepEqual(settingsState(list), { unsaved: [], confirm: false });
+});
+
+test('the signing key needs firmware OTA2.4', () => {
+  const answer = (v) => firmwareVersion(`CA2RXU_LoRa_iGate v${v} 2026-12-15 17:14:38 UTC *rw*`);
+  assert.deepEqual(answer('4.0.2RXT-OTA2.3'), { version: '4.0.2RXT-OTA2.3', ota: [2, 3] });
+  for (const v of ['4.0.2RXT-OTA2.4', '4.0.2RXT-OTA2.6-P2', '4.0.2RXT-OTA2.11', '4.0.2RXT-OTA3.0']) {
+    assert.equal(acceptsSigningKey(answer(v)), true, v);
+  }
+  for (const v of ['4.0.2RXT-OTA2.2', '4.0.2RXT-OTA2.3', '4.0.2RXT', '4.0.2']) {
+    assert.equal(acceptsSigningKey(answer(v)), false, v);
+  }
+  assert.equal(firmwareVersion('AUTH FAILED *tl*'), null);
+  assert.equal(firmwareVersion('?APRSV ?APRSP ?APRSL ?APRSSR ?EM=? ?TX=?  *bd*'), null);
 });

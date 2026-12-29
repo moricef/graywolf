@@ -137,6 +137,22 @@ export function fingerprint(text) {
   return hash.toString(16).toUpperCase().padStart(8, '0');
 }
 
+// Firmware version in a station's answer to ?APRSV, or null for any other
+// text. ota is the OTA release as [major, minor], null without radio OTA.
+export function firmwareVersion(text) {
+  const version = /^CA2RXU_LoRa_iGate v(\S+)/i.exec(String(text ?? ''))?.[1];
+  if (!version) return null;
+  const ota = /-OTA(\d+)\.(\d+)/i.exec(version);
+  return { version, ota: ota ? [Number(ota[1]), Number(ota[2])] : null };
+}
+
+// Older firmware answers AUTH FAILED to KEY=, although the command key is good.
+export function acceptsSigningKey(firmware) {
+  if (!firmware?.ota) return false;
+  const [major, minor] = firmware.ota;
+  return major > 2 || (major === 2 && minor >= 4);
+}
+
 // The two signed commands that install an operator public key (43
 // Base64URL characters) in an empty key slot of the station.
 export function signingKeyCommands(slot, keyId, publicKey) {

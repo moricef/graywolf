@@ -45,12 +45,16 @@ type nativeEngine struct {
 	rendezvousMayHaveMoved                        bool
 	rendezvousSuspended                           bool
 	normalTimeout, responseTimeout, windowTimeout time.Duration
-	lease                                         time.Duration
-	fast, activationStarted, closing              bool
-	counterFile, pauseFile                        string
-	event                                         func(string, map[string]any)
-	boardID                                       uint32
-	retries                                       int
+	// Page bitmap requests of this engine's own transfer; windowTimeout is
+	// also the wait handed to a serving station, which asks twice.
+	queryTimeout                     time.Duration
+	queryAttempts                    int
+	lease                            time.Duration
+	fast, activationStarted, closing bool
+	counterFile, pauseFile           string
+	event                            func(string, map[string]any)
+	boardID                          uint32
+	retries                          int
 	// Serving station: sends the image it runs; this engine only authorises.
 	serveFrom, serveAddress string
 	watching                bool
@@ -319,13 +323,26 @@ func (e *nativeEngine) configureProfiles() error {
 	}
 	burst := 32 * (e.transfer.airtime(208) + 20*time.Millisecond)
 	e.windowTimeout = 20 * time.Second
+	e.queryTimeout, e.queryAttempts = directQuery(e.transfer)
 	if e.relay != "" {
 		// Each relay forwards the whole page from its cache before querying.
 		e.windowTimeout = max(e.windowTimeout, (4+2*extra)*burst+(4+2*extra)*e.transfer.airtime(255)+5*time.Second)
+		e.queryTimeout, e.queryAttempts = e.windowTimeout, 2
 	}
 	e.emit("radio_profiles_configured", map[string]any{"normal": e.normal, "transfer": e.transfer})
 	return e.bridgeProfile(false)
 }
+
+// directQuery gives how long to wait for a page bitmap from a station heard
+// directly, and how many times to ask. The station answers within a fraction of
+// a second, so a missing answer is a lost frame, not a lost link: ask again
+// soon and often, within the 40 s that two 20 s waits took. The station leaves
+// the transfer profile after 60 s without a frame.
+func directQuery(p Profile) (time.Duration, int) {
+	timeout := min(20*time.Second, max(3*time.Second, 2*p.airtime(255)+2*time.Second))
+	return timeout, min(8, int(40*time.Second/timeout))
+}
+
 func (e *nativeEngine) bridgeProfile(fast bool) error {
 	index := 0
 	if fast {
@@ -539,7 +556,7 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 			query := make([]byte, 4)
 			binary.BigEndian.PutUint32(query, mask)
 			var reply radioReply
-			reply, pageErr = e.request(opWindowQuery, position, query, e.windowTimeout, 2)
+			reply, pageErr = e.request(opWindowQuery, position, query, e.queryTimeout, e.queryAttempts)
 			if pageErr != nil {
 				break
 			}

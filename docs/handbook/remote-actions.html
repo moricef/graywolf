@@ -461,8 +461,10 @@
         within 10 minutes on the new radio settings. Without confirmation the
         station goes back to its previous configuration by itself.</li>
       <li><strong>Install signing key</strong> installs Graywolf&rsquo;s
-        operator signing key in the chosen slot, and <strong>Read keys</strong>
-        shows the keys and the signature policy.</li>
+        operator signing key in the chosen slot. Graywolf first reads the
+        station&rsquo;s firmware version with <code>?APRSV</code>, and sends
+        nothing if it is older than OTA2.4. <strong>Read keys</strong> shows
+        the keys and the signature policy.</li>
     </ul>
     <p>
       Passwords, Wi-Fi networks, the callsign, the remote management settings

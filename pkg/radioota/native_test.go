@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -61,6 +62,8 @@ type fakeOTA struct {
 	ops                        []byte
 	baud                       []int
 	queryDrops                 int
+	loseAnswers                func(query int) bool // page bitmap answers lost on the air
+	queries                    int
 	fault                      string
 	once                       bool
 	failOpenStep               string
@@ -416,12 +419,23 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			p.mask |= 1 << ((offset - base) / 128)
 			return len(b), nil
 		case 17:
-			if p.fault == "query-timeout" && p.queryDrops < 2 {
+			silent := 2 // requests before the link counts as lost
+			if p.relay == "" {
+				silent = 8
+			}
+			if p.fault == "query-timeout" && p.queryDrops < silent {
 				p.queryDrops++
 				p.mask = 0
 				return len(b), nil
 			}
+			p.queries++
 			mask := binary.BigEndian.Uint32(payload)
+			if p.loseAnswers != nil && p.loseAnswers(p.queries) {
+				if p.mask == mask { // the page is stored, only the answer is lost
+					p.committed = min(offset+4096, uint32(len(p.received)))
+				}
+				return len(b), nil
+			}
 			if p.mask == mask {
 				p.committed = min(offset+4096, uint32(len(p.received)))
 			}
@@ -759,5 +773,72 @@ func TestNativeSignedManifest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDirectQuery(t *testing.T) {
+	for _, test := range []struct {
+		profile  Profile
+		timeout  time.Duration
+		attempts int
+	}{
+		{Profile{Bandwidth: 500000, SF: 5, CR: 5}, 3 * time.Second, 8},
+		{Profile{Bandwidth: 500000, SF: 7, CR: 5}, 3 * time.Second, 8},
+		{Profile{Bandwidth: 125000, SF: 12, CR: 5}, 0, 2},
+	} {
+		timeout, attempts := directQuery(test.profile)
+		if test.timeout != 0 && timeout != test.timeout || attempts != test.attempts || time.Duration(attempts)*timeout > 40*time.Second {
+			t.Errorf("%+v: %s x%d", test.profile, timeout, attempts)
+		}
+		if timeout < 2*test.profile.airtime(255) {
+			t.Errorf("%+v: no time for an answer in %s", test.profile, timeout)
+		}
+	}
+}
+
+// A steady link that loses 11 % of the answers, as measured on a 1.8 MB
+// transfer that stopped after six pairs of lost answers, needs no recovery.
+func TestNativeRandomAnswerLoss(t *testing.T) {
+	p := newFakeOTA(0x54474732)
+	p.image = bytes.Repeat([]byte{0x45}, 446*4096)
+	random := rand.New(rand.NewPCG(1, 2))
+	lost, pairs, previous := 0, 0, false
+	p.loseAnswers = func(int) bool {
+		drop := random.Float64() < .11
+		if drop {
+			lost++
+			if previous {
+				pairs++
+			}
+		}
+		previous = drop
+		return drop
+	}
+	var out bytes.Buffer
+	if err := runNative(nativeArgs(t, p), &out, func(string) (otaPort, error) { return p, nil }, p.clock); err != nil {
+		t.Fatal(err)
+	}
+	if pairs < 3 {
+		t.Fatalf("%d lost, %d pairs: not the situation to test", lost, pairs)
+	}
+	if strings.Contains(out.String(), "link_lost") {
+		t.Fatal("lost answers taken for a lost link")
+	}
+	if !bytes.Equal(p.received, p.image) {
+		t.Fatal("image mismatch")
+	}
+}
+
+// A station that stops answering is still reported within the same 40 s.
+func TestNativeSilentStationIsALostLink(t *testing.T) {
+	p := newFakeOTA(0x54474732)
+	p.image = bytes.Repeat([]byte{0x45}, 8500)
+	p.loseAnswers = func(query int) bool { return query <= 8 }
+	var out bytes.Buffer
+	if err := runNative(nativeArgs(t, p), &out, func(string) (otaPort, error) { return p, nil }, p.clock); err != nil {
+		t.Fatal(err, out.String())
+	}
+	if strings.Count(out.String(), `"event":"link_lost"`) != 1 || !strings.Contains(out.String(), "link_recovered") {
+		t.Fatal(out.String())
 	}
 }

@@ -6,9 +6,9 @@
   import { remoteActionsStore } from '../../../lib/remote_actions/store.svelte.js';
   import { refreshNow } from '../../../lib/messagesTransport.js';
   import { messages } from '../../../lib/messagesStore.svelte.js';
-  import { REMOTE_SETTINGS, REMOTE_SECTIONS, findSetting, readCommand, setCommands, signingKeyCommands, answerValue, valueText, settingsState } from '../../../lib/remote_actions/remoteConfig.js';
+  import { REMOTE_SETTINGS, REMOTE_SECTIONS, findSetting, readCommand, setCommands, signingKeyCommands, answerValue, valueText, settingsState, firmwareVersion, acceptsSigningKey } from '../../../lib/remote_actions/remoteConfig.js';
   import { otaRequest } from '../../../lib/remote_actions/radioOta.js';
-  import { getMessage } from '../../../api/messages.js';
+  import { getMessage, sendMessage } from '../../../api/messages.js';
 
   let { target, channel = 0, disabled = false } = $props();
   let section = $state(REMOTE_SECTIONS[0]);
@@ -17,6 +17,9 @@
   let checked = $state(false);
   let sending = $state(false);
   let keySlot = $state('1');
+  let checkingFirmware = $state(false);
+  // Why the signing key was not sent, with the station it concerns.
+  let keyProblem = $state({ target: '', text: '' });
   const inSection = $derived(REMOTE_SETTINGS.filter((s) => s.section === section));
   const setting = $derived(findSetting(name));
   $effect(() => { target; name; value = ''; checked = false; });
@@ -111,6 +114,36 @@
     }
   }
 
+  // Latest version the station reported in this conversation, after message id.
+  function reportedFirmware(station, after = 0) {
+    let best = null;
+    for (const m of messages.messageById.values()) {
+      if (m.direction !== 'in' || m.id <= after || m.id <= (best?.id ?? 0)) continue;
+      if (String(m.thread_key).toUpperCase() !== station.toUpperCase()) continue;
+      const firmware = firmwareVersion(m.text);
+      if (firmware) best = { id: m.id, firmware };
+    }
+    return best?.firmware ?? null;
+  }
+
+  // A version already seen is enough when it accepts the key; otherwise the
+  // station is asked again, as it may have been updated since.
+  async function readFirmware(station) {
+    const known = reportedFirmware(station);
+    if (acceptsSigningKey(known)) return known;
+    const body = { to: station, text: '?APRSV' };
+    if (channel) body.channel = channel;
+    const sent = await sendMessage(body);
+    refreshNow();
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const firmware = reportedFirmware(station, sent.id);
+      if (firmware) return firmware;
+    }
+    return null;
+  }
+
   async function installKey() {
     let signing;
     try { signing = await otaRequest('/radio-ota-signing-key'); }
@@ -120,6 +153,22 @@
     try { commands = signingKeyCommands(Number(keySlot), Number(signing.key_id), signing.public_key); }
     catch (err) { toast(err.message, 'error'); return; }
     if (!window.confirm(`Install operator signing key ${signing.key_id} (fingerprint ${signing.fingerprint}) in slot ${keySlot} of ${target}?\nA key already in this slot is replaced.`)) return;
+    const station = String(target);
+    let firmware;
+    sending = checkingFirmware = true;
+    keyProblem = { target: station, text: '' };
+    try { firmware = await readFirmware(station); }
+    catch (err) { keyProblem = { target: station, text: `${station}: firmware version not read (${err.message ?? err}). Key not sent.` }; return; }
+    finally { sending = checkingFirmware = false; }
+    if (station !== String(target)) return; // another conversation was opened meanwhile
+    if (!firmware) {
+      keyProblem = { target: station, text: `${station} did not answer ?APRSV. Key not sent.` };
+      return;
+    }
+    if (!acceptsSigningKey(firmware)) {
+      keyProblem = { target: station, text: `${station} runs ${firmware.version}, too old to receive the key over LoRa. First update it to 4.0.2RXT-OTA2.4 or later with "Update firmware over LoRa", "Send unsigned" ticked. Key not sent.` };
+      return;
+    }
     queue(commands, false);
   }
 </script>
@@ -175,9 +224,12 @@
       <option value="1">1</option>
       <option value="2">2</option>
     </select>
-    <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={installKey}>Install signing key</Button>
+    <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={installKey}>{checkingFirmware ? 'Reading version…' : 'Install signing key'}</Button>
     <Button variant="secondary" size="sm" disabled={sending || disabled} onclick={() => queue(['KEY=?'], false)}>Read keys</Button>
   </div>
+  {#if keyProblem.text && keyProblem.target === String(target)}
+    <p class="unsaved" role="alert">{keyProblem.text}</p>
+  {/if}
 </section>
 
 <style>
