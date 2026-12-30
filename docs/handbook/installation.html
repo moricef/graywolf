@@ -267,7 +267,7 @@ makepkg -si</code></pre>
         <p>The installer places:</p>
 
         <ul>
-          <li><code>graywolf.exe</code> and <code>graywolf-modem.exe</code> under <code>C:\Program Files\Graywolf\</code></li>
+          <li><code>graywolf.exe</code>, <code>graywolf-modem.exe</code> and the <a href="#dec406">406 MHz decoder</a> under <code>C:\Program Files\Graywolf\</code></li>
           <li>The SQLite databases under <code>C:\ProgramData\Graywolf\</code> (preserved across upgrades)</li>
           <li>A Start Menu shortcut that launches graywolf with the correct flags</li>
         </ul>
@@ -581,6 +581,10 @@ sudo packaging/scripts/postinstall.sh</code></pre>
               <td>Rust DSP modem</td>
             </tr>
             <tr>
+              <td><code>/usr/bin/dec406_scan</code></td>
+              <td><a href="#dec406">406 MHz decoder</a> (not on armv6)</td>
+            </tr>
+            <tr>
               <td><code>graywolf.service</code></td>
               <td>Hardened systemd unit (filesystem, kernel, and network lockdown)</td>
             </tr>
@@ -597,6 +601,27 @@ sudo packaging/scripts/postinstall.sh</code></pre>
       The postinstall script creates a <code>graywolf</code> system user
       with membership in the <code>audio</code> group (sound card access)
       and <code>dialout</code> group (serial port access for PTT and GPS).
+    </p>
+
+    <h2 id="dec406">406 MHz Decoder</h2>
+
+    <p>
+      The Linux and Windows packages include <code>dec406_scan</code>, the
+      decoder behind <strong>Settings &rarr; 406 MHz</strong>. Leave its path
+      empty: Graywolf finds the installed decoder.
+    </p>
+
+    <ul>
+      <li>Linux x86-64: RTL-SDR, Airspy, HackRF and PlutoSDR. Needs glibc 2.38 or newer (Debian 13).</li>
+      <li>Linux arm64 and armv7: RTL-SDR only. Needs glibc 2.35 or newer (Debian 12).</li>
+      <li>Windows 64-bit: RTL-SDR only, with the WinUSB driver installed by <a href="https://zadig.akeo.ie">Zadig</a>.</li>
+      <li>Not available: Linux armv6 (Pi 1 and Zero), Windows 32-bit, macOS, and the container image.</li>
+    </ul>
+
+    <p>
+      On Linux the decoder uses the system SDR libraries. <code>apt install
+      ./graywolf_*.deb</code> installs them as recommended packages;
+      <code>dpkg -i</code> does not.
     </p>
 
     <h2>Command-Line Reference</h2>
