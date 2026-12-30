@@ -2,6 +2,7 @@ package radioota
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -216,6 +217,60 @@ func TestServedBehindOtherRelays(t *testing.T) {
 			}
 			if s.pending || s.fakeOTA.running != 0x10000 {
 				t.Fatal("no activation after an interrupted serve")
+			}
+		})
+	}
+}
+
+// The serving station keeps the image compressed: it goes as such when the
+// target reads it, and decoded otherwise.
+func TestServedFromACompressedDepot(t *testing.T) {
+	for mode, compressed := range map[string]bool{"compressed": true, "old-target": false, "plain-depot": false, "other-image": false, "no-depot": false, "relays": true} {
+		t.Run(mode, func(t *testing.T) {
+			s := newServePort("")
+			s.image = mixedImage(60000)
+			var port otaPort = s
+			args := func() []string { return serveArgs(t, s) }
+			if mode == "relays" {
+				prep := preparedFake(0x54474732, "F4MLV-10")
+				prep.chainRF = map[string]string{"RELAYY": "F4MLV-11"}
+				prep.image = s.image
+				s.fakeOTA, s.name, s.address = prep.fakeOTA, "F4MLV-11", "F4MLV-11"
+				s.chained, s.canRelay, s.capable, s.watchBridge, s.watchRoute, s.reportMode = true, true, true, true, true, "reports"
+				port = &chainPort{servePort: s, prep: prep, expires: true}
+				args = func() []string {
+					return append(serveArgs(t, s), "--prepare-route", "--recipient", prep.rfTarget, "--relay-recipient", prep.rfRelay, "--chain", "F4MLV-11:RELAYY")
+				}
+			}
+			container, err := deflatePages(s.image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.running, s.inflates, s.hasDepot = s.image, mode != "old-target", mode != "no-depot"
+			if mode != "plain-depot" && mode != "no-depot" {
+				s.container = container
+			}
+			if mode == "other-image" {
+				s.depotSHA = bytes.Repeat([]byte{1}, 32)
+			}
+			signer := preparationConfig{}
+			if c, ok := port.(*chainPort); ok {
+				signer.Signer = c.prep.sign
+			}
+			var out bytes.Buffer
+			if err := runNative(args(), &out, func(string) (otaPort, error) { return port, nil }, s.clock, signer); err != nil {
+				t.Fatal(err, out.String())
+			}
+			want := s.image
+			if compressed {
+				want = container
+			}
+			log := out.String()
+			if !bytes.Equal(s.received, want) || int(binary.BigEndian.Uint32(s.serveBody[16:20])) != len(want) || s.activateOffset != uint32(len(want)) {
+				t.Fatal("served stream", len(s.received), len(want), s.activateOffset)
+			}
+			if strings.Contains(log, `"event":"compressed"`) != compressed || strings.Contains(log, "compression_refused") != (mode == "old-target") || !strings.Contains(log, "post_install_verified") {
+				t.Fatal(log)
 			}
 		})
 	}

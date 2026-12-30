@@ -526,20 +526,14 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 		image = e.patch
 	}
 	plain, plainManifest := image, manifest
-	compressed := e.patch == nil && e.depotSlot < 0
+	compressed := e.patch == nil
 	if compressed {
-		// Coding 1: the size is that of the container; the SHA-256 and the
-		// last field describe the image it decodes to.
 		container, err := deflatePages(image)
 		if err != nil {
 			return radioReply{}, err
 		}
 		if compressed = len(container) < len(image); compressed {
-			manifest = append([]byte{}, manifest...)
-			binary.BigEndian.PutUint32(manifest[:4], uint32(len(container)))
-			manifest = append(manifest, 0, 128, 1)
-			manifest = binary.BigEndian.AppendUint32(manifest, uint32(len(image)))
-			image = container
+			manifest, image = compressedManifest(manifest, uint32(len(container))), container
 		}
 	}
 	if err := e.sendSignedManifest(); err != nil {
@@ -547,8 +541,8 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	}
 	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
 	var refused *protocolError
-	if compressed && errors.As(err, &refused) && (refused.Status == 1 || refused.Status == statusBusy) {
-		// Older firmware, or an interrupted transfer of the plain image.
+	if compressed && refusesCompression(err) {
+		errors.As(err, &refused)
 		image, manifest, compressed = plain, plainManifest, false
 		e.emit("compression_refused", map[string]any{"status": refused.Status})
 		if err = e.sendSignedManifest(); err == nil {
@@ -883,7 +877,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		}
 		// Firmware without an image depot does not answer, or refuses the
 		// operation; neither affects the preparation check.
-		if r, err := e.request(opDepotStatus, 0, nil, 0, 2); err == nil && r.Depot != nil {
+		if r, err := e.request(opDepotStatus, depotContainers, nil, 0, 2); err == nil && r.Depot != nil {
 			e.emit("depot_status", map[string]any{"depot": r.Depot})
 		}
 		if err := e.releasePreflight(); err != nil {
@@ -1395,7 +1389,6 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		}
 	}
 	total := uint32(len(image))
-	e.transferred = total
 	manifest := make([]byte, 40)
 	binary.BigEndian.PutUint32(manifest[:4], total)
 	copy(manifest[4:36], sha[:])
@@ -1447,12 +1440,32 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	if err != nil {
 		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
 	}
+	plainManifest := manifest
+	container := server.servedContainer(hex.EncodeToString(sha[:]), boardName(e.boardID))
+	if container != 0 {
+		// The serving station keeps this image compressed: the target reads the
+		// same pages Graywolf would send it.
+		total, manifest = container, compressedManifest(plainManifest, container)
+	}
 	if err = e.sendSignedManifest(); err != nil {
 		return radioReply{}, err
 	}
 	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
+	if container != 0 && refusesCompression(err) {
+		// The serving station then decodes the pages before sending them.
+		var refused *protocolError
+		errors.As(err, &refused)
+		e.emit("compression_refused", map[string]any{"status": refused.Status})
+		container, total, manifest = 0, uint32(len(image)), plainManifest
+		if err = e.sendSignedManifest(); err == nil {
+			initial, err = e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
+		}
+	}
 	if err != nil {
 		return radioReply{}, err
+	}
+	if e.transferred = total; container != 0 {
+		e.emit("compressed", map[string]any{"image_bytes": len(image), "container_bytes": total})
 	}
 	start := initial.Written
 	if start > total || (start != total && start%4096 != 0) {
@@ -1528,6 +1541,21 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	}
 	e.emit("verified", map[string]any{"elapsed_s": e.clock.Now().Sub(started).Seconds(), "start_offset": start, "served_by": e.serveFrom, "reply": result.Proof})
 	return result, nil
+}
+
+// servedContainer is the size of the compressed copy of this image in the
+// station's depot, or 0. Any failure only means that the image goes plain.
+func (e *nativeEngine) servedContainer(sha, board string) uint32 {
+	r, err := e.request(opDepotStatus, depotContainers, nil, 0, 4)
+	if err != nil || r.Depot == nil {
+		return 0
+	}
+	for _, slot := range r.Depot.Slots {
+		if slot.Complete && slot.Compressed != 0 && slot.Compressed < slot.Size && slot.SHA256 == sha && slot.Board == board {
+			return slot.Compressed
+		}
+	}
+	return 0
 }
 
 // Listen on the service profile when both peers support reports. Otherwise

@@ -3,6 +3,7 @@ package radioota
 import (
 	"bytes"
 	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -23,6 +24,9 @@ type servePort struct {
 	canRelay                       bool // firmware able to serve the target it relays to
 	finishing                      bool
 	capable, watchBridge, watching bool
+	hasDepot                       bool
+	container                      []byte // compressed copy in the depot
+	depotSHA                       []byte
 	reportMode                     string
 	reportSeq                      uint32
 	*fakeOTA
@@ -275,9 +279,37 @@ func (s *servePort) Write(b []byte) (int, error) {
 	switch op {
 	case opPrepare, opStatus:
 		s.reply(op, 0, offset, nil)
+	case opDepotStatus:
+		if !s.hasDepot {
+			s.reply(op, 1, offset, nil)
+			return len(b), nil
+		}
+		// Slot 1 is empty; slot 2 holds the image, compressed or not.
+		body := make([]byte, 1+2*depotSlotBytes)
+		body[0] = 1
+		slot := body[1+depotSlotBytes:]
+		slot[0] = 1
+		sum := sha256.Sum256(s.image)
+		binary.BigEndian.PutUint32(slot[1:5], uint32(len(s.image)))
+		binary.BigEndian.PutUint32(slot[5:9], s.board)
+		copy(slot[9:41], sum[:])
+		if s.depotSHA != nil {
+			copy(slot[9:41], s.depotSHA)
+		}
+		if s.container != nil && offset == depotContainers {
+			body = binary.BigEndian.AppendUint32(body, 0)
+			body = binary.BigEndian.AppendUint32(body, uint32(len(s.container)))
+		}
+		s.reply(op, 0, offset, body)
 	case opServe:
 		s.serveBody = append([]byte{}, body...)
 		size := binary.BigEndian.Uint32(body[16:20])
+		if s.container != nil {
+			s.running = s.image // decoded by the serving station
+			if int(size) == len(s.container) {
+				s.running = s.container
+			}
+		}
 		validLength := len(body) == 64 || (s.capable && len(body) == 65 && (body[64] == 1) != s.chained && body[64] <= 45)
 		if !validLength || s.authorised != s.address || !bytes.Equal(body[:8], identity(s.target)) ||
 			!bytes.Equal(body[8:16], s.fakeOTA.nonce[:]) || int(size) != len(s.running) {

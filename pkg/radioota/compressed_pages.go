@@ -33,3 +33,20 @@ func deflatePages(image []byte) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
+
+// compressedManifest is the WINDOW_START body for a container of this size.
+// Coding 1: the first size is that of the container; the SHA-256 and the last
+// field describe the image it decodes to.
+func compressedManifest(plain []byte, container uint32) []byte {
+	m := append([]byte{}, plain[:40]...)
+	binary.BigEndian.PutUint32(m[:4], container)
+	m = append(m, 0, 128, 1)
+	return append(m, plain[:4]...)
+}
+
+// refusesCompression: older firmware, or an interrupted transfer of the plain
+// image, which only continues as such.
+func refusesCompression(err error) bool {
+	var refused *protocolError
+	return errors.As(err, &refused) && (refused.Status == 1 || refused.Status == statusBusy)
+}

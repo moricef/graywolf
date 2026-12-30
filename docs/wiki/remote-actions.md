@@ -317,8 +317,13 @@ before any transmission falls back to the relayed transfer.
 **Compressed pages** (`compressed_pages.go`): the engine first offers coding 1
 (47-byte WINDOW_START). FORMAT or BUSY makes it start again with the plain
 image, for older firmware or an interrupted plain transfer. Offsets, progress
-and WINDOW_ACTIVATE count container bytes. Never used for depot slots, group
-transfers, patches or served images.
+and WINDOW_ACTIVATE count container bytes. A depot slot keeps the container.
+Before serving, the engine reads the container sizes with DEPOT_STATUS at
+offset 1 (ignored by earlier firmware, whose shorter answer means none) and
+names the container size in both WINDOW_START and SERVE. If the target refuses
+coding 1, SERVE names the image size and the serving station decodes the pages.
+Never used for group transfers, patches or an image served from the running
+application.
 
 **Older versions** (`version_order.go`): refused after the authenticated HELLO
 unless `allow_older` is set. The manifest then goes with offset 1; firmware

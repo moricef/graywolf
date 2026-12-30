@@ -3034,6 +3034,11 @@ definitions:
         type: string
       complete:
         type: boolean
+      compressed_size:
+        description: |-
+          Compressed is the size of the compressed container the slot holds, 0 for
+          a plain image. Size and SHA256 always describe the image itself.
+        type: integer
       sha256:
         type: string
       size:

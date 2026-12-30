@@ -75,11 +75,11 @@ func TestCompressedTransfer(t *testing.T) {
 					t.Fatal(err, out.String())
 				}
 				log := out.String()
-				compressed := mode != "old-firmware" && mode != "depot" && mode != "noise"
+				compressed := mode != "old-firmware" && mode != "noise"
 				if strings.Contains(log, `"event":"compressed"`) != compressed || compressed == (len(p.received) == len(p.image)) {
 					t.Fatal("compression", compressed, len(p.received), log)
 				}
-				if compressed && (p.activateOffset != uint32(len(p.received)) || !strings.Contains(log, "post_install_verified")) {
+				if compressed && mode != "depot" && (p.activateOffset != uint32(len(p.received)) || !strings.Contains(log, "post_install_verified")) {
 					t.Fatal("activation offset", p.activateOffset, len(p.received))
 				}
 				if (mode == "rewind" || mode == "query-timeout") != strings.Contains(log, "link_recovered") {

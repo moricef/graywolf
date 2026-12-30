@@ -398,7 +398,7 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return len(b), nil
 			}
 			if len(payload) == 47 && payload[42] == 1 {
-				if !p.inflates || p.depot != 0 {
+				if !p.inflates {
 					p.reply(op, 1, offset, nil) // firmware without compressed pages
 					return len(b), nil
 				}

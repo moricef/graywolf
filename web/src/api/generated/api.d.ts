@@ -4374,6 +4374,11 @@ export interface components {
         "radioota.DepotSlot": {
             board?: string;
             complete?: boolean;
+            /**
+             * @description Compressed is the size of the compressed container the slot holds, 0 for
+             *     a plain image. Size and SHA256 always describe the image itself.
+             */
+            compressed_size?: number;
             sha256?: string;
             size?: number;
         };
