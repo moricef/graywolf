@@ -141,7 +141,7 @@ func (e *nativeEngine) startRendezvous() error {
 	if initial.Service != e.savedNormal || initial.Applied != e.savedNormal || initial.Phase != 0 || initial.Armed || initial.RouteBusy {
 		return errors.New("relay is not idle on its declared service profile")
 	}
-	if _, err = relay.hello(3); err != nil {
+	if _, err = relay.hello(helloAttempts); err != nil {
 		return err
 	}
 	e.rendezvousRelay = relay
@@ -246,7 +246,7 @@ func (e *nativeEngine) recoverRendezvous() error {
 	if err := e.startRendezvous(); err != nil {
 		return err
 	}
-	if _, err := e.hello(3); err != nil {
+	if _, err := e.hello(helloAttempts); err != nil {
 		return err
 	}
 	return e.enterFast()

@@ -229,6 +229,11 @@ func (e *nativeEngine) endSession() error {
 	return nil
 }
 
+// helloAttempts bounds the opening of a session on the service profile. The
+// APRS traffic of that channel can hide the order, its relayed copy or the
+// answer: three requests were not always enough on a busy evening.
+const helloAttempts = 6
+
 // hello opens a session, with a new counter for each request. When only the
 // answer was lost, the station holds a session that nobody uses: it answers
 // BUSY until that session expires, 60 s after it opened, and repeating the old
@@ -441,7 +446,7 @@ func (e *nativeEngine) returnNormal() error {
 		if err := e.wait(65 * time.Second); err != nil {
 			return err
 		}
-		if _, err = e.hello(3); err != nil {
+		if _, err = e.hello(helloAttempts); err != nil {
 			return err
 		}
 	} else {
@@ -464,7 +469,7 @@ func (e *nativeEngine) recover() error {
 	if err := e.wait(65 * time.Second); err != nil {
 		return err
 	}
-	if _, err := e.hello(3); err != nil {
+	if _, err := e.hello(helloAttempts); err != nil {
 		return err
 	}
 	return e.enterFast()
@@ -837,7 +842,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	}
 	attempts := 80
 	if e.prepareRouting {
-		attempts = 3
+		attempts = helloAttempts
 	}
 	beforeReply, err := e.hello(attempts)
 	if err != nil {
@@ -1396,7 +1401,7 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	// Both stations switch before the manifest: a target with an open
 	// manifest refuses a profile change, as in the controller's own transfer.
 	idle := e.clock.Now()
-	if _, err := server.hello(3); err != nil {
+	if _, err := server.hello(helloAttempts); err != nil {
 		if chained && errors.Is(err, errRadioTimeout) {
 			return radioReply{}, fmt.Errorf("serving station %s does not answer through the other relays: each of them needs firmware OTA2.14 or later", e.serveFrom)
 		}
@@ -1418,7 +1423,7 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	if e.clock.Now().Sub(idle)+e.normalTimeout > 50*time.Second {
 		// The target closes its session after 60 s without an order, and the
 		// exchange with the serving station took much of that time.
-		if _, err := e.hello(3); err != nil {
+		if _, err := e.hello(helloAttempts); err != nil {
 			return radioReply{}, err
 		}
 	}
@@ -1430,7 +1435,7 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		// Its session may have expired while the target changed profile.
 		_, err := server.request(opStatus, 0, nil, 0, 4)
 		if errors.Is(err, errRadioTimeout) {
-			_, err = server.hello(3)
+			_, err = server.hello(helloAttempts)
 		}
 		if err != nil {
 			return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
@@ -1525,7 +1530,7 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	if chained && errors.Is(err, errRadioTimeout) {
 		// The last report took so long that the target closed its session.
 		// It keeps the complete image: open a new session on it.
-		if _, err = e.hello(3); err == nil {
+		if _, err = e.hello(helloAttempts); err == nil {
 			if err = e.sendSignedManifest(); err == nil {
 				if _, err = e.request(opWindowStart, 0, manifest, e.normalTimeout, 4); err == nil {
 					result, err = e.request(opWindowFinish, total, nil, e.normalTimeout, 4)
