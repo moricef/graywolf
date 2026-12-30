@@ -294,7 +294,14 @@ Keys must already be provisioned; no key is generated or distributed. The
 firmware suppresses ordinary APRS forwarding while its OTA session is active. The local USB bridge is the controller,
 never the remote target. TCP TNC2 does not carry firmware blocks.
 
-For direct **Served by** updates, `pkg/radioota/serve_reports.go` handles
+**Served by** also works when the controller does not hear the target: the
+serving station is then the only relay of the route (`cfg.Via`, empty chain).
+`serveImage` probes it with GET_STATUS at offset 0x53525602 before touching the
+target, and does not send it PREPARE_FAST, since it follows the profile change
+it relays. `followServing` reads the offsets of its untagged queries as
+progress; only the target's signed WINDOW_FINISH reply permits activation.
+
+For all **Served by** updates, `pkg/radioota/serve_reports.go` handles
 authenticated progress on the normal profile. A server signals support in
 GET_STATUS (offset and written both 0x53525601). If the controller also
 answers `BRIDGE WATCH?` and its configured service RX profile matches the

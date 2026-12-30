@@ -10,6 +10,9 @@ import (
 // Written, beyond any possible application size. SERVE still needs opt-in.
 const serveReportsV1 uint32 = 0x53525601
 
+// serveRelayV1 asks whether a station can serve the target it relays to.
+const serveRelayV1 uint32 = 0x53525602
+
 func (e *nativeEngine) canWatch() bool {
 	// Query only. An older bridge ignores the command and stays on PROFILE 1.
 	return e.bridge.command("BRIDGE WATCH?", "BRIDGE WATCH AVAILABLE", time.Second, time.Second) == nil

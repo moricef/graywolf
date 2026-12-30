@@ -626,9 +626,6 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	var serveSigned, serveAddress string
 	if opts.ServeFrom != "" {
 		rf := strings.ToUpper(strings.TrimSpace(opts.ServeFrom))
-		if cfg.Via != "" {
-			return nil, errors.New("a serving station sends to a target it hears directly; clear the relay")
-		}
 		if s.stationKey == nil {
 			return nil, errors.New("serving station key resolver is unavailable")
 		}
@@ -650,6 +647,14 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 		}
 		if !address.MatchString(serveAddress) {
 			return nil, errors.New("serving station address must have at most 8 characters")
+		}
+		// Out of this controller's range, the serving station also relays the
+		// signed orders. It must then be the only relay, next to the target.
+		if cfg.Via != "" && (cfg.Via != serveAddress || len(cfg.Chain) > 0) {
+			return nil, fmt.Errorf("the serving station must be the only relay to the target: set the relay to %s alone, or clear Served by", serveAddress)
+		}
+		if cfg.Via != "" && cfg.TargetNormal != nil && *cfg.TargetNormal != cfg.Normal {
+			return nil, errors.New("a serving station can relay only to a target on the same service profile")
 		}
 		files["serve.key"] = []byte(secret)
 	}

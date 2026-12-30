@@ -461,7 +461,7 @@
             </details>
             <label for="ota-serve-from">Served by (optional, as named on the air)</label>
             <Input id="ota-serve-from" bind:value={options.serve_from} maxlength={9} placeholder="FLGSTF" />
-            <details class="help"><summary>?</summary><p>A station that runs this exact image, or keeps it in its image depot, and hears the target directly sends it instead of Graywolf. Graywolf still authorises, follows and activates. The station needs a control key in Graywolf. Not through a relay route.</p></details>
+            <details class="help"><summary>?</summary><p>A station that runs this exact image, or keeps it in its image depot, and hears the target directly sends it instead of Graywolf. Graywolf still authorises, follows and activates. The station needs a control key in Graywolf. If your controller does not hear the target, set the same station as the only relay in the OTA settings: it then relays your signed orders and sends the image from its own flash.</p></details>
             <label for="ota-depot-slot">Destination</label>
             <select id="ota-depot-slot" bind:value={options.depot_slot}>
               <option value={0}>Install and activate on {target}</option>

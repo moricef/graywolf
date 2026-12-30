@@ -1,6 +1,7 @@
 package radioota
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -1165,8 +1166,11 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	}
 	var serveKey []byte
 	if serveFrom != "" {
-		if relay != "" || serveAddress == "" || serveFrom == target || serveFrom == source {
-			return errors.New("a serving station needs a direct target, its own identity and its RF address")
+		if serveAddress == "" || serveFrom == target || serveFrom == source {
+			return errors.New("a serving station needs its own identity and its RF address")
+		}
+		if relay != "" && (relay != serveAddress || len(chain) > 0 || relayKey != nil) {
+			return errors.New("the serving station must be the only relay to the target, on the same service profile")
 		}
 		if serveKey, err = loadKey(serveKeyFile); err != nil {
 			return err
@@ -1311,6 +1315,7 @@ func parseChain(text, source, target, first string) ([]hop, error) {
 // page loop, and this engine only polls its progress. The target checks the
 // SHA-256 at WINDOW_FINISH; activation stays with this engine.
 func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error) {
+	relayed := e.relay != ""
 	server := &nativeEngine{bridge: e.bridge, clock: e.clock, key: e.serveKey, source: e.source, target: e.serveFrom,
 		normal: e.normal, transfer: e.transfer, normalTimeout: e.normalTimeout, responseTimeout: e.normalTimeout,
 		windowTimeout: e.windowTimeout, counterFile: filepath.Join(filepath.Dir(e.counterFile), key(e.source+"\x00"+e.serveFrom)+".counter"),
@@ -1325,13 +1330,33 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	if _, err := server.hello(3); err != nil {
 		return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
 	}
-	if _, err := server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 3); err != nil {
+	if relayed {
+		// The serving station is also the relay: it follows the profile change
+		// it passes on to the target. Check first that its firmware can do both.
+		r, err := server.request(opStatus, serveRelayV1, nil, e.normalTimeout, 3)
+		if err != nil {
+			return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
+		}
+		if r.Written != serveRelayV1 {
+			return radioReply{}, fmt.Errorf("serving station %s cannot serve a target it relays to: update its firmware, or clear Served by", e.serveFrom)
+		}
+	} else if _, err := server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 3); err != nil {
 		return radioReply{}, fmt.Errorf("serving station transfer profile: %w", err)
 	}
 	if err := e.enterFast(); err != nil {
 		return radioReply{}, err
 	}
 	server.fast, server.responseTimeout = true, e.responseTimeout
+	if relayed {
+		// Its session may have expired while the target changed profile.
+		_, err := server.request(opStatus, 0, nil, 0, 4)
+		if errors.Is(err, errRadioTimeout) {
+			_, err = server.hello(3)
+		}
+		if err != nil {
+			return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
+		}
+	}
 	capability, err := server.request(opStatus, serveReportsV1, nil, 0, 8)
 	if err != nil {
 		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
@@ -1382,7 +1407,7 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		return radioReply{}, err
 	}
 	e.clock.Sleep(2 * time.Second)
-	result, err := e.request(opWindowFinish, total, nil, 12*time.Second, 16)
+	result, err := e.request(opWindowFinish, total, nil, max(12*time.Second, e.normalTimeout), 16)
 	if err != nil {
 		return radioReply{}, err
 	}
@@ -1522,11 +1547,28 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 		if err != nil {
 			continue
 		}
-		r, err := decodeReply(e.key, e.serveAddress, e.target, raw)
-		if err != nil || r.Nonce != e.nonce {
-			continue
+		var r radioReply
+		if e.relay != "" {
+			// The target is out of range: follow what the serving station sends.
+			op, offset, ok := e.servedFrame(raw)
+			if !ok {
+				continue
+			}
+			lastHeard = e.clock.Now()
+			if op == opReturn && written == total {
+				return nil // the target has accepted the image; it confirms below
+			}
+			if op != opWindowQuery && op != opWindowFinish || offset <= written || offset > total {
+				continue
+			}
+			// It asks for a page only once the target has stored the previous ones.
+			r = radioReply{Op: opWindowQuery, Written: offset}
+		} else {
+			if r, err = decodeReply(e.key, e.serveAddress, e.target, raw); err != nil || r.Nonce != e.nonce {
+				continue
+			}
+			lastHeard = e.clock.Now()
 		}
-		lastHeard = e.clock.Now()
 		if r.Op == opWindowFinish && r.Status == 0 && r.Written == total {
 			e.emit("serve_progress", map[string]any{"written": total, "total": total})
 			if reports {
@@ -1551,6 +1593,16 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 	}
 }
 
+// servedFrame reads a frame of the serving station to the target in this
+// session. It carries no tag: it shows progress and never permits activation.
+func (e *nativeEngine) servedFrame(raw []byte) (op byte, offset uint32, ok bool) {
+	if len(raw) < 51 || !bytes.Equal(raw[:4], []byte{0x3c, 0xff, 0x7e, 2}) || !bytes.Equal(raw[5:13], e.nonce[:]) ||
+		!bytes.Equal(raw[19:27], identity(e.serveAddress)) || !bytes.Equal(raw[27:35], identity(e.target)) {
+		return 0, 0, false
+	}
+	return raw[4], binary.BigEndian.Uint32(raw[13:17]), true
+}
+
 // orderServer sends a signed order to the serving station. It sends almost
 // without a break and listens briefly after every third page the target
 // commits: the order is sent as soon as the target's answer is heard, then
@@ -1571,7 +1623,13 @@ func (e *nativeEngine) orderServer(server *nativeEngine, op byte) bool {
 		if err != nil {
 			continue
 		}
-		if r, err := decodeReply(e.key, e.serveAddress, e.target, raw); err != nil || r.Nonce != e.nonce {
+		if e.relay != "" {
+			// The target's answer is not heard here: leave it time to pass.
+			if sent, _, ok := e.servedFrame(raw); !ok || sent != opWindowQuery {
+				continue
+			}
+			e.clock.Sleep(e.transfer.airtime(61) + 200*time.Millisecond)
+		} else if r, err := decodeReply(e.key, e.serveAddress, e.target, raw); err != nil || r.Nonce != e.nonce {
 			continue
 		}
 		if _, err = server.request(op, 0, nil, 0, 1); err == nil {

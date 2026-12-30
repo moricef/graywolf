@@ -20,6 +20,8 @@ import (
 // own authenticated session and, on SERVE, writes its running image into the
 // target as the firmware's page loop would.
 type servePort struct {
+	canRelay                       bool // firmware able to serve the target it relays to
+	finishing                      bool
 	capable, watchBridge, watching bool
 	reportMode                     string
 	reportSeq                      uint32
@@ -45,6 +47,7 @@ type servePort struct {
 	stopped   bool
 	listening bool // the serving station is in its listening window
 	pages     int
+	direct    int // frames sent to an out-of-range target
 }
 
 func (s *servePort) Read(b []byte) (int, error) {
@@ -82,6 +85,10 @@ func (s *servePort) Read(b []byte) (int, error) {
 		}
 		return s.fakeOTA.Read(b)
 	}
+	if s.serving && s.rx.Len() == 0 && s.relay != "" {
+		s.relayedPage()
+		return s.fakeOTA.Read(b)
+	}
 	if s.serving && s.rx.Len() == 0 {
 		total := uint32(len(s.running))
 		op, payload := byte(opWindowQuery), []byte{}
@@ -113,10 +120,40 @@ func (s *servePort) Read(b []byte) (int, error) {
 	return s.fakeOTA.Read(b)
 }
 
+// relayedPage: the target is out of range. The bridge hears only the untagged
+// frames the serving station sends to it, never its answers.
+func (s *servePort) relayedPage() {
+	total := uint32(len(s.running))
+	op, offset := byte(opWindowQuery), s.servedPos
+	switch {
+	case s.servedPos < total:
+		s.servedPos = min(total, s.servedPos+4096)
+		s.pages++
+		s.listening = s.pages%3 == 0
+	case !s.finishing:
+		op, s.finishing = opWindowFinish, true
+	default:
+		op, offset, s.serving = opReturn, 0, false
+		copy(s.fakeOTA.received, s.running)
+		s.fakeOTA.committed = total
+	}
+	raw := append([]byte{0x3c, 0xff, 0x7e, 2, op}, s.fakeOTA.nonce[:]...)
+	raw = binary.BigEndian.AppendUint32(raw, offset)
+	raw = append(raw, 0, 0)
+	raw = append(raw, identity(s.address)...)
+	raw = append(raw, identity(s.target)...)
+	raw = append(raw, make([]byte, 16)...)
+	fmt.Fprintf(&s.rx, "RX %x\n", raw)
+	s.clock.Sleep(3 * time.Second)
+}
+
 func (s *servePort) reply(op, status byte, offset uint32, body []byte) {
 	payload := []byte{op, status, 0, 0, 0, 0}
 	if op == opStatus && offset == serveReportsV1 && s.capable {
 		binary.BigEndian.PutUint32(payload[2:], serveReportsV1)
+	}
+	if op == opStatus && offset == serveRelayV1 && s.canRelay {
+		binary.BigEndian.PutUint32(payload[2:], serveRelayV1)
 	}
 	payload = append(payload, body...)
 	raw := []byte{0x3c, 0xff, 0x7e, 2, 128}
@@ -156,6 +193,14 @@ func (s *servePort) Write(b []byte) (int, error) {
 	raw, err := hex.DecodeString(strings.TrimPrefix(line, "TX "))
 	if err != nil || len(raw) < 51 {
 		return 0, errors.New("bad frame")
+	}
+	if routed := bytes.Equal(raw[:4], routePrefix); routed || s.relay != "" && !bytes.Equal(raw[27:35], identity(s.name)) {
+		if !routed {
+			s.direct++ // the target does not hear this controller
+			s.rx.WriteString("TXDONE 0\n")
+			return len(b), nil
+		}
+		raw = raw[13 : len(raw)-16]
 	}
 	if !bytes.Equal(raw[27:35], identity(s.name)) {
 		if raw[4] == opPrepare && s.fakeOTA.manifestCount > 0 {
@@ -339,9 +384,10 @@ func TestServedTransferFailures(t *testing.T) {
 		})
 	}
 	s := newServePort("")
-	args := append(serveArgs(t, s), "--via", "F4MLV-11")
-	if err := runNative(args, &bytes.Buffer{}, func(string) (otaPort, error) { return s, nil }, s.clock); err == nil {
-		t.Fatal("a serving station with a relay route must be refused")
+	s.relay = "F4MLV-11"
+	err := runNative(serveArgs(t, s), &bytes.Buffer{}, func(string) (otaPort, error) { return s, nil }, s.clock)
+	if err == nil || !strings.Contains(err.Error(), "only relay") {
+		t.Fatal("a serving station behind another relay must be refused", err)
 	}
 }
 
