@@ -343,9 +343,10 @@ const (
 // Storage usage & backup/restore — /api/storage/*. Cross-platform
 // reporting plus hot snapshot export and validated staged restore.
 const (
-	OpGetStorageUsage      = "getStorageUsage"
-	OpExportStorageBackup  = "exportStorageBackup"
-	OpRestoreStorageBackup = "restoreStorageBackup"
+	OpGetStorageUsage              = "getStorageUsage"
+	OpExportStorageBackup          = "exportStorageBackup"
+	OpExportProtectedStorageBackup = "exportProtectedStorageBackup"
+	OpRestoreStorageBackup         = "restoreStorageBackup"
 )
 
 // AX.25 saved + recent connection profiles — /api/ax25/profiles. Pinned

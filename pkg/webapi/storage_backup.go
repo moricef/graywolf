@@ -6,17 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/chrissnell/graywolf/pkg/configstore"
 	"github.com/chrissnell/graywolf/pkg/historydb"
 	"github.com/chrissnell/graywolf/pkg/platform"
+	"github.com/chrissnell/graywolf/pkg/radioota"
 	"github.com/chrissnell/graywolf/pkg/webapi/dto"
 	"github.com/chrissnell/graywolf/pkg/webtypes"
 )
@@ -28,6 +32,7 @@ const (
 
 	backupConfigName  = "graywolf.db"
 	backupHistoryName = "graywolf-history.db"
+	backupRadioOTADir = "radio-ota/"
 )
 
 type backupManifest struct {
@@ -41,7 +46,9 @@ type backupManifest struct {
 // @Summary  Export configuration and optional history database backup
 // @Description Creates a hot SQLite snapshot of graywolf.db (and optionally
 // @Description graywolf-history.db when include_history=true) and streams a
-// @Description zip archive containing manifest.json and the database file(s).
+// @Description zip archive containing manifest.json, the database file(s) and
+// @Description the radio update keys and station settings. This variant is not
+// @Description encrypted: the file holds the station command keys in clear.
 // @Tags     storage
 // @ID       exportStorageBackup
 // @Param    include_history query bool false "Include graywolf-history.db"
@@ -52,15 +59,45 @@ type backupManifest struct {
 // @Security CookieAuth
 // @Router   /storage/backup [get]
 func (s *Server) exportStorageBackup(w http.ResponseWriter, r *http.Request) {
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("include_history")))
+	s.writeStorageBackup(w, r, q == "true" || q == "1", "")
+}
+
+// @Summary  Export a password-protected backup
+// @Description Same content as the GET variant, encrypted with the given
+// @Description password in the age format (age-encryption.org/v1).
+// @Tags     storage
+// @ID       exportProtectedStorageBackup
+// @Accept   json
+// @Param    body body dto.StorageBackupRequest true "Password and options"
+// @Produce  application/octet-stream
+// @Success  200 {file} file
+// @Failure  400 {object} webtypes.ErrorResponse
+// @Failure  500 {object} webtypes.ErrorResponse
+// @Failure  501 {object} webtypes.ErrorResponse
+// @Security CookieAuth
+// @Router   /storage/backup [post]
+func (s *Server) exportProtectedStorageBackup(w http.ResponseWriter, r *http.Request) {
+	var req dto.StorageBackupRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		badRequest(w, "invalid request")
+		return
+	}
+	if utf8.RuneCountInString(req.Password) < minBackupPassword {
+		badRequest(w, fmt.Sprintf("the backup password must have at least %d characters", minBackupPassword))
+		return
+	}
+	s.writeStorageBackup(w, r, req.IncludeHistory, req.Password)
+}
+
+// writeStorageBackup sends the backup, encrypted when password is not empty.
+func (s *Server) writeStorageBackup(w http.ResponseWriter, r *http.Request, includeHistory bool, password string) {
 	if s.store == nil || s.configDBPath == "" || strings.HasPrefix(s.configDBPath, ":") {
 		writeJSON(w, http.StatusNotImplemented, webtypes.ErrorResponse{
 			Error: "database backup is unavailable for an in-memory store",
 		})
 		return
 	}
-
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("include_history")))
-	includeHistory := q == "true" || q == "1"
 
 	tmpDir, err := os.MkdirTemp("", "graywolf-backup-*")
 	if err != nil {
@@ -89,6 +126,15 @@ func (s *Server) exportStorageBackup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	radioOTA, err := s.ota().BackupFiles()
+	if err != nil {
+		s.internalError(w, r, "backup_radio_ota", err)
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(radioOTA)) {
+		files = append(files, backupRadioOTADir+name)
+	}
+
 	now := time.Now().UTC()
 	zipName := fmt.Sprintf("graywolf-backup-%s.zip", now.Format("20060102-150405"))
 	zipPath := filepath.Join(tmpDir, zipName)
@@ -98,9 +144,17 @@ func (s *Server) exportStorageBackup(w http.ResponseWriter, r *http.Request) {
 		Version:   s.version,
 		Platform:  platform.Kind,
 		Files:     files,
-	}, configSnap, historySnap, hasHistory); err != nil {
+	}, configSnap, historySnap, hasHistory, radioOTA); err != nil {
 		s.internalError(w, r, "backup_write_zip", err)
 		return
+	}
+	contentType := "application/zip"
+	if password != "" {
+		if err := encryptBackup(zipPath, zipPath+encryptedBackupExt, password); err != nil {
+			s.internalError(w, r, "backup_encrypt", err)
+			return
+		}
+		zipName, zipPath, contentType = zipName+encryptedBackupExt, zipPath+encryptedBackupExt, "application/octet-stream"
 	}
 
 	zf, err := os.Open(zipPath)
@@ -116,13 +170,13 @@ func (s *Server) exportStorageBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": zipName}))
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, zipName, stat.ModTime(), zf)
 }
 
-func writeBackupZip(zipPath string, manifest backupManifest, configSnap, historySnap string, hasHistory bool) error {
+func writeBackupZip(zipPath string, manifest backupManifest, configSnap, historySnap string, hasHistory bool, radioOTA map[string][]byte) error {
 	out, err := os.Create(zipPath)
 	if err != nil {
 		return err
@@ -154,6 +208,18 @@ func writeBackupZip(zipPath string, manifest backupManifest, configSnap, history
 	}
 	if hasHistory {
 		if err := addFileToZip(zw, historySnap, backupHistoryName); err != nil {
+			_ = zw.Close()
+			_ = out.Close()
+			return err
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(radioOTA)) {
+		w, err := zw.Create(backupRadioOTADir + name)
+		if err == nil {
+			_, err = w.Write(radioOTA[name])
+		}
+		if err != nil {
 			_ = zw.Close()
 			_ = out.Close()
 			return err
@@ -194,17 +260,19 @@ func addFileToZip(zw *zip.Writer, srcPath, entryName string) error {
 }
 
 // @Summary  Restore configuration and optional history database from backup
-// @Description Accepts a Graywolf backup .zip archive or a raw graywolf.db
-// @Description SQLite file, validates integrity and schema compatibility,
+// @Description Accepts a Graywolf backup .zip archive, its password-protected
+// @Description .zip.age form, or a raw graywolf.db SQLite file, validates integrity and schema compatibility,
 // @Description stages the database(s) for atomic replacement, and triggers
 // @Description an in-process restart when wired.
 // @Tags     storage
 // @ID       restoreStorageBackup
 // @Accept   multipart/form-data
-// @Param    file formData file true "Backup .zip or graywolf.db file"
+// @Param    file formData file true "Backup .zip, .zip.age or graywolf.db file"
+// @Param    password formData string false "Password of a protected backup"
 // @Produce  json
 // @Success  200 {object} dto.StorageRestoreResponse
 // @Failure  400 {object} webtypes.ErrorResponse
+// @Failure  409 {object} webtypes.ErrorResponse
 // @Failure  413 {object} webtypes.ErrorResponse
 // @Failure  500 {object} webtypes.ErrorResponse
 // @Failure  501 {object} webtypes.ErrorResponse
@@ -214,6 +282,13 @@ func (s *Server) restoreStorageBackup(w http.ResponseWriter, r *http.Request) {
 	if s.configDBPath == "" || strings.HasPrefix(s.configDBPath, ":") {
 		writeJSON(w, http.StatusNotImplemented, webtypes.ErrorResponse{
 			Error: "database restore is unavailable for an in-memory store",
+		})
+		return
+	}
+
+	if s.ota().Busy() {
+		writeJSON(w, http.StatusConflict, webtypes.ErrorResponse{
+			Error: "a radio firmware update is running: wait for its end or pause it before restoring",
 		})
 		return
 	}
@@ -245,6 +320,7 @@ func (s *Server) restoreStorageBackup(w http.ResponseWriter, r *http.Request) {
 
 	var tmpConfig string
 	var tmpHistory string
+	var radioOTA map[string][]byte
 	defer func() {
 		if tmpConfig != "" {
 			_ = os.Remove(tmpConfig)
@@ -260,6 +336,20 @@ func (s *Server) restoreStorageBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if kind == "age" {
+		plain, err := decryptBackup(uploadPath, configDir, r.FormValue("password"))
+		if err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+		_ = os.Remove(uploadPath)
+		uploadPath = plain
+		if kind, err = sniffRestorePayload(uploadPath); err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+	}
+
 	switch kind {
 	case "sqlite":
 		// Reuse uploadPath directly on configDir so promotion stays same-FS.
@@ -270,7 +360,7 @@ func (s *Server) restoreStorageBackup(w http.ResponseWriter, r *http.Request) {
 		if s.historyDBPath != "" && !strings.HasPrefix(s.historyDBPath, ":") {
 			historyDir = filepath.Dir(s.historyDBPath)
 		}
-		tmpConfig, tmpHistory, err = extractBackupZip(uploadPath, configDir, historyDir)
+		tmpConfig, tmpHistory, radioOTA, err = extractBackupZip(uploadPath, configDir, historyDir)
 		if err != nil {
 			badRequest(w, err.Error())
 			return
@@ -291,7 +381,28 @@ func (s *Server) restoreStorageBackup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if s.remoteActions != nil {
+		if err := s.remoteActions.Commands().ResyncRestoredCounters(r.Context(), tmpConfig); err != nil {
+			s.internalError(w, r, "restore_command_counters", err)
+			return
+		}
+	}
+
+	// Without radio update files (raw database, or backup made by a version
+	// that did not save them), the current ones stay.
+	radioOTADir := filepath.Join(configDir, "radio-ota")
+	if len(radioOTA) > 0 {
+		if err := radioota.StageRestore(radioOTADir, radioOTA); err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+	} else if err := radioota.DiscardPendingRestore(radioOTADir); err != nil {
+		s.internalError(w, r, "restore_stage_radio_ota", err)
+		return
+	}
+
 	if err := stagePendingFile(tmpConfig, s.configDBPath+configstore.PendingRestoreSuffix); err != nil {
+		_ = radioota.DiscardPendingRestore(radioOTADir)
 		s.internalError(w, r, "restore_stage_config", err)
 		return
 	}
@@ -301,6 +412,7 @@ func (s *Server) restoreStorageBackup(w http.ResponseWriter, r *http.Request) {
 	if tmpHistory != "" && s.historyDBPath != "" && !strings.HasPrefix(s.historyDBPath, ":") {
 		if err := stagePendingFile(tmpHistory, s.historyDBPath+configstore.PendingRestoreSuffix); err != nil {
 			_ = os.Remove(s.configDBPath + configstore.PendingRestoreSuffix)
+			_ = radioota.DiscardPendingRestore(radioOTADir)
 			s.internalError(w, r, "restore_stage_history", err)
 			return
 		}
@@ -313,11 +425,12 @@ func (s *Server) restoreStorageBackup(w http.ResponseWriter, r *http.Request) {
 		msg = "Backup validated and staged. Restart Graywolf to load the restored database."
 	}
 	writeJSON(w, http.StatusOK, dto.StorageRestoreResponse{
-		Staged:          true,
-		Restarting:      s.restartFn != nil,
-		ConfigRestored:  true,
-		HistoryRestored: historyRestored,
-		Message:         msg,
+		Staged:           true,
+		Restarting:       s.restartFn != nil,
+		ConfigRestored:   true,
+		HistoryRestored:  historyRestored,
+		RadioOTARestored: len(radioOTA) > 0,
+		Message:          msg,
 	})
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
@@ -387,17 +500,21 @@ func sniffRestorePayload(path string) (string, error) {
 	if n >= 4 && hdr[0] == 'P' && hdr[1] == 'K' && hdr[2] == 0x03 && hdr[3] == 0x04 {
 		return "zip", nil
 	}
+	if n == 16 && strings.HasPrefix(ageHeader, string(hdr[:])) {
+		return "age", nil
+	}
 	return "", errors.New("uploaded file is not a valid Graywolf backup .zip or SQLite database")
 }
 
-func extractBackupZip(zipPath, configDir, historyDir string) (string, string, error) {
+func extractBackupZip(zipPath, configDir, historyDir string) (string, string, map[string][]byte, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid zip archive: %w", err)
+		return "", "", nil, fmt.Errorf("invalid zip archive: %w", err)
 	}
 	defer zr.Close()
 
 	var tmpConfig, tmpHistory string
+	radioOTA := map[string][]byte{}
 	cleanup := func() {
 		if tmpConfig != "" {
 			_ = os.Remove(tmpConfig)
@@ -416,19 +533,31 @@ func extractBackupZip(zipPath, configDir, historyDir string) (string, string, er
 		cleanName := strings.ReplaceAll(f.Name, "\\", "/")
 		if strings.Contains(cleanName, "..") {
 			cleanup()
-			return "", "", errors.New("zip archive contains invalid path")
+			return "", "", nil, errors.New("zip archive contains invalid path")
+		}
+		if name, ok := strings.CutPrefix(cleanName, backupRadioOTADir); ok {
+			if !radioota.IsBackupFile(name) {
+				continue
+			}
+			b, err := readZipEntry(f, radioota.MaxBackupFileBytes)
+			if err != nil {
+				cleanup()
+				return "", "", nil, err
+			}
+			radioOTA[name] = b
+			continue
 		}
 		base := path.Base(cleanName)
 		switch base {
 		case backupConfigName:
 			if tmpConfig != "" {
 				cleanup()
-				return "", "", errors.New("zip archive contains duplicate graywolf.db entries")
+				return "", "", nil, errors.New("zip archive contains duplicate graywolf.db entries")
 			}
 			out, err := extractZipEntry(f, configDir, ".graywolf-restore-cfg-*", maxConfigDBBytes)
 			if err != nil {
 				cleanup()
-				return "", "", err
+				return "", "", nil, err
 			}
 			tmpConfig = out
 		case backupHistoryName:
@@ -437,16 +566,16 @@ func extractBackupZip(zipPath, configDir, historyDir string) (string, string, er
 			}
 			if tmpHistory != "" {
 				cleanup()
-				return "", "", errors.New("zip archive contains duplicate graywolf-history.db entries")
+				return "", "", nil, errors.New("zip archive contains duplicate graywolf-history.db entries")
 			}
 			if err := os.MkdirAll(historyDir, 0o755); err != nil {
 				cleanup()
-				return "", "", err
+				return "", "", nil, err
 			}
 			out, err := extractZipEntry(f, historyDir, ".graywolf-restore-hist-*", maxHistoryDBBytes)
 			if err != nil {
 				cleanup()
-				return "", "", err
+				return "", "", nil, err
 			}
 			tmpHistory = out
 		}
@@ -454,9 +583,22 @@ func extractBackupZip(zipPath, configDir, historyDir string) (string, string, er
 
 	if tmpConfig == "" {
 		cleanup()
-		return "", "", errors.New("backup zip does not contain graywolf.db")
+		return "", "", nil, errors.New("backup zip does not contain graywolf.db")
 	}
-	return tmpConfig, tmpHistory, nil
+	return tmpConfig, tmpHistory, radioOTA, nil
+}
+
+func readZipEntry(f *zip.File, maxBytes int64) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, fmt.Errorf("open %s in zip: %w", f.Name, err)
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(io.LimitReader(rc, maxBytes+1))
+	if err == nil && int64(len(b)) > maxBytes {
+		err = fmt.Errorf("%s exceeds maximum allowed size", f.Name)
+	}
+	return b, err
 }
 
 func extractZipEntry(f *zip.File, destDir, pattern string, maxBytes int64) (string, error) {

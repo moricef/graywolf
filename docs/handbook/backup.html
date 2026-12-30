@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Backup and Restore &mdash; Graywolf Handbook</title>
+  <link rel="stylesheet" href="handbook.css" />
+</head>
+<body>
+
+<header class="site-header">
+  <div class="site-header-inner">
+    <a href="index.html" class="site-logo">
+      <img src="img/graywolf-logo.svg" alt="" />
+      <span>graywolf <span class="handbook-label">handbook</span></span>
+    </a>
+    <div class="header-actions">
+      <button class="theme-toggle" aria-label="Toggle theme">[ dark ]</button>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <nav>
+      <div class="sidebar-section">Getting Started</div>
+      <a href="index.html">Introduction</a>
+      <a href="installation.html">Installation</a>
+      <a href="callsign.html">Station Callsign</a>
+      <div class="sidebar-section">Radio</div>
+      <a href="audio.html">Audio Devices</a>
+      <a href="channels.html">Radio Channels</a>
+      <a href="ptt.html">Push-to-Talk</a>
+      <div class="sidebar-section">APRS</div>
+      <a href="beacons.html">Beacons</a>
+      <a href="digipeater.html">Digipeater</a>
+      <a href="igate.html">iGate</a>
+      <a href="messaging.html">Messaging</a>
+      <a href="actions.html">Actions</a>
+      <a href="remote-actions.html">Remote Actions</a>
+      <a href="backup.html" class="active">Backup and Restore</a>
+      <a href="radio-ota-en.html">LoRa firmware update</a>
+      <a href="actions-handler-safety.html">Actions: handler safety</a>
+      <a href="actions-handler-safety-shell.html">&nbsp;&nbsp;&#8627; Shell handlers</a>
+      <a href="actions-handler-safety-powershell.html">&nbsp;&nbsp;&#8627; PowerShell handlers</a>
+      <a href="actions-handler-safety-webhooks.html">&nbsp;&nbsp;&#8627; Webhook handlers</a>
+      <a href="livemap.html">Live Map</a>
+      <div class="sidebar-section">Packet</div>
+      <a href="ax25-terminal.html">AX.25 Terminal</a>
+      <div class="sidebar-section">Interfaces</div>
+      <a href="kiss.html">KISS TNC</a>
+      <a href="remote-kiss-tnc.html">Remote KISS TNC</a>
+      <a href="kiss-serial.html">KISS over Serial</a>
+      <a href="kiss-usb-serial.html">KISS over USB Serial</a>
+      <a href="kiss-bluetooth.html">KISS over Bluetooth</a>
+      <a href="agwpe.html">AGWPE</a>
+      <a href="gps.html">GPS</a>
+      <div class="sidebar-section">Operations</div>
+      <a href="history-database.html">Position Log</a>
+      <a href="logs.html">Logs</a>
+      <a href="monitoring.html">Monitoring</a>
+      <a href="simulation.html">Simulation</a>
+      <a href="maps.html">Maps</a>
+      <a href="preferences.html">Preferences</a>
+      <a href="architecture.html">Architecture</a>
+      <div class="sidebar-section">Reference</div>
+      <a href="configurations.html">Known-Working Configs</a>
+      <a href="api.html">REST API Reference</a>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <h1>Backup and Restore</h1>
+
+    <p>
+      Settings &rarr; Storage saves a complete Graywolf in one file, to keep it
+      safe or to install the same one on another computer.
+    </p>
+
+    <h2>Save</h2>
+
+    <ol>
+      <li>Open <strong>Settings &rarr; Storage</strong>.</li>
+      <li>Under <strong>Export backup</strong>, leave <strong>Protect the file with a password</strong> on and type a password twice.</li>
+      <li>Tick <strong>Include position history</strong> if you also want the map history.</li>
+      <li>Click <strong>Export backup</strong>. The browser downloads <code>graywolf-backup-&hellip;zip.age</code>.</li>
+      <li>Copy the file to another device, and keep the password somewhere else than the file.</li>
+    </ol>
+
+    <p>
+      Graywolf does not store the password. Without it, nobody can open the
+      file, including you. On Android, the backup has no password.
+    </p>
+
+    <h2>What the file contains</h2>
+
+    <table>
+      <thead><tr><th>Saved</th><th>Not saved</th></tr></thead>
+      <tbody>
+        <tr><td>Callsign, channels, beacons, digipeater, iGate, and map settings</td><td>Offline maps</td></tr>
+        <tr><td>Messages and alerts</td><td>Firmware images and logs of past radio updates</td></tr>
+        <tr><td>Remote command key (RCSK) of each station</td><td>Keys kept only in a station</td></tr>
+        <tr><td>Network route key and firmware signing key</td><td>Programs: install Graywolf first on the new computer</td></tr>
+        <tr><td>Radio update settings of each station</td><td></td></tr>
+      </tbody>
+    </table>
+
+    <h2>Restore, or install a second computer</h2>
+
+    <ol>
+      <li>Install the same version of Graywolf, or a newer one, and sign in.</li>
+      <li>Open <strong>Settings &rarr; Storage</strong>. Under <strong>Restore backup</strong>, choose the file and type its password.</li>
+      <li>Click <strong>Restore backup</strong>, then <strong>Restore &amp; Restart</strong>. The restored login replaces the current one.</li>
+      <li>Select the ports of this computer again: audio, serial, PTT, and the update controller in each station's radio update window.</li>
+    </ol>
+
+    <p>
+      The previous database and radio update keys stay beside the new ones with
+      the ending <code>.pre-restore</code>. Restoring is refused while a radio
+      firmware update is running.
+    </p>
+
+    <h2>Using a desktop and a mobile computer</h2>
+
+    <p>
+      <strong>Run only one of them at a time.</strong> Both have the same
+      callsign and the same keys. When you change computer, stop the first
+      Graywolf before starting the other.
+    </p>
+
+    <p>
+      Stations number the signed commands and ignore a number already used.
+      After a restore, Graywolf asks each station for its last number before the
+      first signed command, so that command takes a little longer. If you go back
+      to the first computer without restoring a newer backup on it, a station can
+      refuse its first signed command. The station then gives its last number, and
+      Graywolf signs and sends the command again by itself.
+    </p>
+
+    <h2>Opening the file without Graywolf</h2>
+
+    <p>
+      The protected file uses the <a href="https://age-encryption.org">age</a>
+      format: <code>age -d -o backup.zip graywolf-backup-&hellip;zip.age</code>
+      asks for the password and writes an ordinary zip file.
+    </p>
+
+    <nav class="page-nav">
+      <a href="remote-actions.html">
+        <span class="label">Previous</span>
+        Remote Actions
+      </a>
+      <a href="index.html" class="next">
+        <span class="label">Next</span>
+        Handbook
+      </a>
+    </nav>
+  </main>
+</div>
+
+<footer class="site-footer">
+  graywolf &middot; modern APRS station
+</footer>
+
+<script src="handbook.js"></script>
+</body>
+</html>

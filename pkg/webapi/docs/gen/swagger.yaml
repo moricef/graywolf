@@ -2464,6 +2464,14 @@ definitions:
           type: string
         type: array
     type: object
+  dto.StorageBackupRequest:
+    properties:
+      include_history:
+        type: boolean
+      password:
+        description: Password protects the file; it cannot be recovered.
+        type: string
+    type: object
   dto.StorageRestoreResponse:
     properties:
       config_restored:
@@ -2472,6 +2480,11 @@ definitions:
         type: boolean
       message:
         type: string
+      radio_ota_restored:
+        description: |-
+          RadioOTARestored: the backup also carried the radio update keys and
+          station settings.
+        type: boolean
       restarting:
         type: boolean
       staged:
@@ -9844,7 +9857,9 @@ paths:
       description: |-
         Creates a hot SQLite snapshot of graywolf.db (and optionally
         graywolf-history.db when include_history=true) and streams a
-        zip archive containing manifest.json and the database file(s).
+        zip archive containing manifest.json, the database file(s) and
+        the radio update keys and station settings. This variant is not
+        encrypted: the file holds the station command keys in clear.
       operationId: exportStorageBackup
       parameters:
         - description: Include graywolf-history.db
@@ -9871,22 +9886,64 @@ paths:
       summary: Export configuration and optional history database backup
       tags:
         - storage
+    post:
+      consumes:
+        - application/json
+      description: |-
+        Same content as the GET variant, encrypted with the given
+        password in the age format (age-encryption.org/v1).
+      operationId: exportProtectedStorageBackup
+      parameters:
+        - description: Password and options
+          in: body
+          name: body
+          required: true
+          schema:
+            $ref: '#/definitions/dto.StorageBackupRequest'
+      produces:
+        - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "501":
+          description: Not Implemented
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Export a password-protected backup
+      tags:
+        - storage
   /storage/restore:
     post:
       consumes:
         - multipart/form-data
       description: |-
-        Accepts a Graywolf backup .zip archive or a raw graywolf.db
-        SQLite file, validates integrity and schema compatibility,
+        Accepts a Graywolf backup .zip archive, its password-protected
+        .zip.age form, or a raw graywolf.db SQLite file, validates integrity and schema compatibility,
         stages the database(s) for atomic replacement, and triggers
         an in-process restart when wired.
       operationId: restoreStorageBackup
       parameters:
-        - description: Backup .zip or graywolf.db file
+        - description: Backup .zip, .zip.age or graywolf.db file
           in: formData
           name: file
           required: true
           type: file
+        - description: Password of a protected backup
+          in: formData
+          name: password
+          type: string
       produces:
         - application/json
       responses:
@@ -9896,6 +9953,10 @@ paths:
             $ref: '#/definitions/dto.StorageRestoreResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/webtypes.ErrorResponse'
         "413":

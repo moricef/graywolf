@@ -9135,7 +9135,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "Creates a hot SQLite snapshot of graywolf.db (and optionally\ngraywolf-history.db when include_history=true) and streams a\nzip archive containing manifest.json and the database file(s).",
+                "description": "Creates a hot SQLite snapshot of graywolf.db (and optionally\ngraywolf-history.db when include_history=true) and streams a\nzip archive containing manifest.json, the database file(s) and\nthe radio update keys and station settings. This variant is not\nencrypted: the file holds the station command keys in clear.",
                 "produces": [
                     "application/zip"
                 ],
@@ -9172,6 +9172,62 @@
                         }
                     }
                 }
+            },
+            "post": {
+                "security": [
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "Same content as the GET variant, encrypted with the given\npassword in the age format (age-encryption.org/v1).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Export a password-protected backup",
+                "operationId": "exportProtectedStorageBackup",
+                "parameters": [
+                    {
+                        "description": "Password and options",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.StorageBackupRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    },
+                    "501": {
+                        "description": "Not Implemented",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/storage/restore": {
@@ -9181,7 +9237,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "Accepts a Graywolf backup .zip archive or a raw graywolf.db\nSQLite file, validates integrity and schema compatibility,\nstages the database(s) for atomic replacement, and triggers\nan in-process restart when wired.",
+                "description": "Accepts a Graywolf backup .zip archive, its password-protected\n.zip.age form, or a raw graywolf.db SQLite file, validates integrity and schema compatibility,\nstages the database(s) for atomic replacement, and triggers\nan in-process restart when wired.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -9196,10 +9252,16 @@
                 "parameters": [
                     {
                         "type": "file",
-                        "description": "Backup .zip or graywolf.db file",
+                        "description": "Backup .zip, .zip.age or graywolf.db file",
                         "name": "file",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Password of a protected backup",
+                        "name": "password",
+                        "in": "formData"
                     }
                 ],
                 "responses": {
@@ -9211,6 +9273,12 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webtypes.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/webtypes.ErrorResponse"
                         }
@@ -13094,6 +13162,18 @@
                 }
             }
         },
+        "dto.StorageBackupRequest": {
+            "type": "object",
+            "properties": {
+                "include_history": {
+                    "type": "boolean"
+                },
+                "password": {
+                    "description": "Password protects the file; it cannot be recovered.",
+                    "type": "string"
+                }
+            }
+        },
         "dto.StorageRestoreResponse": {
             "type": "object",
             "properties": {
@@ -13105,6 +13185,10 @@
                 },
                 "message": {
                     "type": "string"
+                },
+                "radio_ota_restored": {
+                    "description": "RadioOTARestored: the backup also carried the radio update keys and\nstation settings.",
+                    "type": "boolean"
                 },
                 "restarting": {
                     "type": "boolean"

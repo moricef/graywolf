@@ -27,9 +27,19 @@ type StorageUsageResponse struct {
 // StorageRestoreResponse summarizes a validated database restore
 // staged by POST /api/storage/restore.
 type StorageRestoreResponse struct {
-	Staged          bool   `json:"staged"`
-	Restarting      bool   `json:"restarting"`
-	ConfigRestored  bool   `json:"config_restored"`
-	HistoryRestored bool   `json:"history_restored"`
-	Message         string `json:"message"`
+	Staged          bool `json:"staged"`
+	Restarting      bool `json:"restarting"`
+	ConfigRestored  bool `json:"config_restored"`
+	HistoryRestored bool `json:"history_restored"`
+	// RadioOTARestored: the backup also carried the radio update keys and
+	// station settings.
+	RadioOTARestored bool   `json:"radio_ota_restored"`
+	Message          string `json:"message"`
+}
+
+// StorageBackupRequest asks for a password-protected backup.
+type StorageBackupRequest struct {
+	// Password protects the file; it cannot be recovered.
+	Password       string `json:"password"`
+	IncludeHistory bool   `json:"include_history"`
 }

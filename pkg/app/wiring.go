@@ -42,6 +42,7 @@ import (
 	"github.com/chrissnell/graywolf/pkg/packetlog"
 	"github.com/chrissnell/graywolf/pkg/platform"
 	"github.com/chrissnell/graywolf/pkg/pttdevice"
+	"github.com/chrissnell/graywolf/pkg/radioota"
 	"github.com/chrissnell/graywolf/pkg/remoteactions"
 	"github.com/chrissnell/graywolf/pkg/rfdx"
 	"github.com/chrissnell/graywolf/pkg/rxttelemetry"
@@ -117,6 +118,12 @@ func (a *App) wireServices(ctx context.Context) error {
 			"path", a.cfg.HistoryDBPath, "err", err)
 	} else if applied {
 		a.logger.Info("applied pending history db restore", "path", a.cfg.HistoryDBPath)
+	}
+
+	if applied, err := radioota.ApplyPendingRestore(filepath.Join(filepath.Dir(a.cfg.DBPath), "radio-ota")); err != nil {
+		return fmt.Errorf("apply pending radio update keys restore: %w", err)
+	} else if applied {
+		a.logger.Info("applied pending radio update keys and settings restore")
 	}
 
 	// --- Configstore ---------------------------------------------------

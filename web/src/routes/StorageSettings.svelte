@@ -1,11 +1,14 @@
 <script>
   import { onMount } from 'svelte';
-  import { Box, Button, Checkbox } from '@chrissnell/chonky-ui';
+  import { Box, Button, Checkbox, Input } from '@chrissnell/chonky-ui';
   import { storageUsageState, colorForKey } from '../lib/settings/storage-usage-store.svelte.js';
   import { formatBytes } from '../lib/maps/format-bytes.js';
   import {
+    backupPasswordProblem,
+    canProtectBackup,
     exportBackup,
     isCancelledError,
+    isProtectedBackup,
     restoreBackup,
     waitForServerBack,
   } from '../lib/storageBackup.js';
@@ -15,6 +18,13 @@
 
   let includeHistory = $state(false);
   let exporting = $state(false);
+  const protectable = canProtectBackup();
+  let protect = $state(protectable);
+  let password = $state('');
+  let passwordRepeat = $state('');
+  let restorePassword = $state('');
+  let passwordProblem = $derived(protect ? backupPasswordProblem(password, passwordRepeat) : '');
+  let needsPassword = $derived(isProtectedBackup(selectedFile));
   let selectedFile = $state(null);
   let fileInputEl = $state(null);
   let confirmOpen = $state(false);
@@ -37,10 +47,11 @@
   });
 
   async function handleExport() {
-    if (exporting) return;
+    if (exporting || passwordProblem) return;
     exporting = true;
     try {
-      const res = await exportBackup({ includeHistory });
+      const res = await exportBackup({ includeHistory, password: protect ? password : '' });
+      password = passwordRepeat = '';
       toasts.success(res.via === 'android' ? 'Backup saved' : `Downloaded ${res.filename}`);
     } catch (e) {
       if (!isCancelledError(e)) {
@@ -66,7 +77,7 @@
     restoring = true;
     restoreStatus = 'Validating and uploading backup...';
     try {
-      const res = await restoreBackup(selectedFile);
+      const res = await restoreBackup(selectedFile, needsPassword ? restorePassword : '');
       if (res?.restarting) {
         restoreStatus = 'Restoring database and restarting Graywolf...';
         const up = await waitForServerBack();
@@ -80,6 +91,7 @@
       }
       confirmOpen = false;
       selectedFile = null;
+      restorePassword = '';
       if (fileInputEl) fileInputEl.value = '';
     } catch (e) {
       toasts.error(e?.message || 'Restore failed');
@@ -134,15 +146,31 @@
   <div class="backup-section">
     <h3 class="backup-heading">Export backup</h3>
     <p class="backup-hint">
-      Save a consistent snapshot of your settings, channels, beacons, messages,
-      and alerts as a portable <code>.zip</code> file.
+      Save your settings, channels, beacons, messages, alerts, station command
+      keys, and radio update keys in one file. Anyone who can open it can
+      command your stations.
     </p>
+    {#if protectable}
+      <label class="backup-checkbox">
+        <Checkbox id="storage-protect" bind:checked={protect} />
+        <span>Protect the file with a password</span>
+      </label>
+      {#if protect}
+        <div class="backup-passwords">
+          <Input type="password" autocomplete="new-password" aria-label="Backup password" placeholder="Password" bind:value={password} />
+          <Input type="password" autocomplete="new-password" aria-label="Repeat backup password" placeholder="Repeat password" bind:value={passwordRepeat} />
+        </div>
+        <p class="backup-hint">
+          {password && passwordProblem ? `${passwordProblem}.` : 'Graywolf does not store this password: without it, the file cannot be opened.'}
+        </p>
+      {/if}
+    {/if}
     <label class="backup-checkbox">
       <Checkbox id="storage-include-history" bind:checked={includeHistory} />
       <span>Include position history (<code>graywolf-history.db</code>)</span>
     </label>
     <div class="backup-actions">
-      <Button variant="primary" onclick={handleExport} disabled={exporting}>
+      <Button variant="primary" onclick={handleExport} disabled={exporting || !!passwordProblem}>
         {exporting ? 'Exporting...' : 'Export backup'}
       </Button>
     </div>
@@ -153,23 +181,28 @@
   <div class="backup-section">
     <h3 class="backup-heading">Restore backup</h3>
     <p class="backup-hint">
-      Import a <code>.zip</code> backup or a raw <code>graywolf.db</code> file from
-      another Graywolf install. When moving between desktop and Android, re-select
-      device-specific audio, serial, or PTT settings afterward.
+      Import a <code>.zip.age</code> or <code>.zip</code> backup, or a raw
+      <code>graywolf.db</code> file from another Graywolf install. On another
+      computer, re-select its audio, serial, PTT, and update controller ports
+      afterward. Do not run two Graywolf with the same callsign and keys at the
+      same time.
     </p>
     <div class="backup-restore-row">
       <input
         bind:this={fileInputEl}
         type="file"
         class="backup-file-input"
-        accept=".zip,.db,application/zip,application/octet-stream"
+        accept=".zip,.age,.db,application/zip,application/octet-stream"
         onchange={handleFileChange}
         disabled={restoring}
       />
+      {#if needsPassword}
+        <Input type="password" autocomplete="off" aria-label="Password of this backup" placeholder="Password of this backup" bind:value={restorePassword} disabled={restoring} />
+      {/if}
       <Button
         variant="danger"
         onclick={openRestoreConfirm}
-        disabled={!selectedFile || restoring}
+        disabled={!selectedFile || restoring || (needsPassword && !restorePassword)}
       >
         Restore backup
       </Button>
@@ -299,6 +332,12 @@
     cursor: pointer;
     color: var(--color-text);
   }
+  .backup-passwords {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+    max-width: 520px;
+  }
   .backup-actions {
     display: flex;
     gap: 8px;
@@ -342,8 +381,8 @@
   onClose={() => { if (!restoring) confirmOpen = false; }}
 >
   <p class="modal-body-text">
-    Replace your current Graywolf configuration{#if selectedFile} using <strong>{selectedFile.name}</strong>{/if}?
-    Your existing database will be kept as <code>.pre-restore</code>, and Graywolf will restart automatically.
+    Replace your current Graywolf configuration{' '}using <strong>{selectedFile?.name}</strong>?
+    Your existing database and radio update keys will be kept as <code>.pre-restore</code>, and Graywolf will restart automatically.
   </p>
   {#if restoreStatus}
     <p class="modal-status">{restoreStatus}</p>

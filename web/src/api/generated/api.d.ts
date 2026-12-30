@@ -2349,11 +2349,18 @@ export interface paths {
          * Export configuration and optional history database backup
          * @description Creates a hot SQLite snapshot of graywolf.db (and optionally
          *     graywolf-history.db when include_history=true) and streams a
-         *     zip archive containing manifest.json and the database file(s).
+         *     zip archive containing manifest.json, the database file(s) and
+         *     the radio update keys and station settings. This variant is not
+         *     encrypted: the file holds the station command keys in clear.
          */
         get: operations["exportStorageBackup"];
         put?: never;
-        post?: never;
+        /**
+         * Export a password-protected backup
+         * @description Same content as the GET variant, encrypted with the given
+         *     password in the age format (age-encryption.org/v1).
+         */
+        post: operations["exportProtectedStorageBackup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2371,8 +2378,8 @@ export interface paths {
         put?: never;
         /**
          * Restore configuration and optional history database from backup
-         * @description Accepts a Graywolf backup .zip archive or a raw graywolf.db
-         *     SQLite file, validates integrity and schema compatibility,
+         * @description Accepts a Graywolf backup .zip archive, its password-protected
+         *     .zip.age form, or a raw graywolf.db SQLite file, validates integrity and schema compatibility,
          *     stages the database(s) for atomic replacement, and triggers
          *     an in-process restart when wired.
          */
@@ -4029,10 +4036,20 @@ export interface components {
             callsign?: string;
             disabled?: string[];
         };
+        "dto.StorageBackupRequest": {
+            include_history?: boolean;
+            /** @description Password protects the file; it cannot be recovered. */
+            password?: string;
+        };
         "dto.StorageRestoreResponse": {
             config_restored?: boolean;
             history_restored?: boolean;
             message?: string;
+            /**
+             * @description RadioOTARestored: the backup also carried the radio update keys and
+             *     station settings.
+             */
+            radio_ota_restored?: boolean;
             restarting?: boolean;
             staged?: boolean;
         };
@@ -12931,6 +12948,58 @@ export interface operations {
             };
         };
     };
+    exportProtectedStorageBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Password and options */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["dto.StorageBackupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+        };
+    };
     restoreStorageBackup: {
         parameters: {
             query?: never;
@@ -12943,9 +13012,11 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description Backup .zip or graywolf.db file
+                     * @description Backup .zip, .zip.age or graywolf.db file
                      */
                     file: string;
+                    /** @description Password of a protected backup */
+                    password?: string;
                 };
             };
         };
@@ -12961,6 +13032,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["webtypes.ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

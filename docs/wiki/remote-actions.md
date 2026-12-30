@@ -497,26 +497,27 @@ by implementing these controls; their complete hardware sequence remains to test
 
 ### Moving authenticated control between computers
 
-There is currently no supported export/import or backup API for command keys,
-identities and anti-replay counters. Credential reads expose `last_counter` but
-never the secret; create resets the sender counter to zero, and its DTO has no
-counter input. Recreating credentials on another PC therefore does not preserve
-an installed station's replay state. Binary counters and route settings also
-live outside SQLite in the config-adjacent `radio-ota/` directory.
+Settings → Storage exports and restores the database together with the
+portable part of `radio-ota/` (see "Backup & Restore" in
+[code-map.md](code-map.md)). Both counter domains are handled at restore:
 
-A single active sender is necessary but insufficient: the next PC must resume
-above all previously consumed counters, and the returning PC must receive the
-new state too. A manual cold copy requires both instances stopped, a consistent
-SQLite copy (including proper WAL handling) and the associated radio-ota state;
-it can also overwrite machine-specific port settings. This is not a reliable
-operator handoff feature to recommend as if already supported.
+- Command counters (`CommandCredentialStore.ResyncRestoredCounters`, applied to
+  the staged database): each key keeps the highest counter known here or in the
+  backup, and its `remote_command_key_counters` row is removed. The next signed
+  command is therefore preceded by `?RCC`, which raises the counter to the one
+  the station holds. This covers commands signed after the backup on another
+  computer.
+- FUOTA HELLO counters (`radio-ota/counters/`): a restored file never lowers an
+  existing one. They also start from the clock, so the clocks of both computers
+  must be right.
 
-A future export/import must include both counter domains and identities/keys,
-refuse live OTA/signing races and never lower a matching installed counter.
-Simply using the clock is not a complete multi-controller solution: firmware
-accepts one configured controller identity, and clock skew, same-tick collisions
-and radio reordering still matter. Native FUOTA clock-based HELLO counters do
-not remove the sequential APRS counters consumed during route preparation.
+Firmware accepts one configured controller identity: two Graywolf must not run
+at the same time with the same callsign and keys. Station settings name the
+controller's USB port, which must be selected again on another computer.
+
+A station whose firmware does not answer `?RCC` keeps the counter of the
+backup. If it has accepted newer commands since then, it ignores the first ones
+from the restored Graywolf.
 
 
 ### Keep the OTA form across incoming-message refreshes

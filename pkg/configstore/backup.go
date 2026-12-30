@@ -140,17 +140,18 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 		return false, fmt.Errorf("stat pending restore %q: %w", pendingPath, err)
 	}
 
-	for _, sidecar := range []string{dbPath + "-wal", dbPath + "-shm"} {
-		if err := os.Remove(sidecar); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false, fmt.Errorf("remove stale sidecar %q: %w", sidecar, err)
-		}
-	}
-
 	prePath := dbPath + PreRestoreSuffix
 	movedOld := false
 	if _, err := os.Stat(dbPath); err == nil {
-		if err := os.Remove(prePath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false, fmt.Errorf("remove previous backup %q: %w", prePath, err)
+		for _, old := range []string{prePath, prePath + "-wal", prePath + "-shm"} {
+			if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return false, fmt.Errorf("remove previous backup %q: %w", old, err)
+			}
+		}
+		// After an unclean stop the WAL still holds committed changes: it
+		// goes with the safety copy instead of being dropped.
+		if err := os.Rename(dbPath+"-wal", prePath+"-wal"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, fmt.Errorf("preserve existing wal %q: %w", dbPath, err)
 		}
 		if err := os.Rename(dbPath, prePath); err != nil {
 			return false, fmt.Errorf("preserve existing db %q: %w", dbPath, err)
@@ -159,10 +160,16 @@ func ApplyPendingRestore(dbPath string) (bool, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, fmt.Errorf("stat existing db %q: %w", dbPath, err)
 	}
+	for _, sidecar := range []string{dbPath + "-wal", dbPath + "-shm"} {
+		if err := os.Remove(sidecar); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, fmt.Errorf("remove stale sidecar %q: %w", sidecar, err)
+		}
+	}
 
 	if err := os.Rename(pendingPath, dbPath); err != nil {
 		if movedOld {
 			_ = os.Rename(prePath, dbPath)
+			_ = os.Rename(prePath+"-wal", dbPath+"-wal")
 		}
 		return false, fmt.Errorf("promote pending restore %q: %w", pendingPath, err)
 	}

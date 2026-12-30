@@ -170,6 +170,9 @@ func TestApplyPendingRestore(t *testing.T) {
 	if _, err := os.Stat(livePath + "-shm"); !os.IsNotExist(err) {
 		t.Fatalf("expected stale -shm to be removed")
 	}
+	if b, err := os.ReadFile(livePath + PreRestoreSuffix + "-wal"); err != nil || string(b) != "stale wal" {
+		t.Fatalf("the WAL must go with the safety copy: %q %v", b, err)
+	}
 	if _, err := os.Stat(livePath + PreRestoreSuffix); err != nil {
 		t.Fatalf("expected %s safety backup: %v", PreRestoreSuffix, err)
 	}

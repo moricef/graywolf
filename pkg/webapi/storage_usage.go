@@ -13,6 +13,7 @@ import (
 func (s *Server) registerStorageUsage(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/storage/usage", s.getStorageUsage)
 	mux.HandleFunc("GET /api/storage/backup", s.exportStorageBackup)
+	mux.HandleFunc("POST /api/storage/backup", s.exportProtectedStorageBackup)
 	mux.HandleFunc("POST /api/storage/restore", s.restoreStorageBackup)
 }
 

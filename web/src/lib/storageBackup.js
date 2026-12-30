@@ -29,10 +29,31 @@ export function isCancelledError(err) {
   return err?.message === 'cancelled';
 }
 
-export async function exportBackup({ includeHistory = false } = {}) {
-  const filename = defaultBackupFilename();
+export const MIN_BACKUP_PASSWORD = 8;
+
+// The Android bridge only knows the unencrypted export.
+export function canProtectBackup() {
+  return typeof globalThis.GraywolfWebInterface?.saveBackup !== 'function';
+}
+
+// Reason why the password cannot be used, or '' when it can.
+export function backupPasswordProblem(password, repeat) {
+  if ([...password].length < MIN_BACKUP_PASSWORD) {
+    return `Use at least ${MIN_BACKUP_PASSWORD} characters`;
+  }
+  return password === repeat ? '' : 'The two passwords differ';
+}
+
+export function isProtectedBackup(file) {
+  return Boolean(file?.name?.toLowerCase().endsWith('.age'));
+}
+
+// With a password, the file is encrypted by Graywolf before the download.
+export async function exportBackup({ includeHistory = false, password = '' } = {}) {
+  const filename = defaultBackupFilename() + (password ? '.age' : '');
   const bridge = globalThis.GraywolfWebInterface;
   if (bridge && typeof bridge.saveBackup === 'function') {
+    if (password) throw new Error('Password protection is not available on Android');
     return new Promise((resolve, reject) => {
       const cbId = makeCallbackId();
       const prevHandler = globalThis.__backupSaveResult;
@@ -63,9 +84,16 @@ export async function exportBackup({ includeHistory = false } = {}) {
     });
   }
 
-  const res = await fetch(`/api/storage/backup?include_history=${includeHistory ? 'true' : 'false'}`, {
-    credentials: 'same-origin',
-  });
+  const res = password
+    ? await fetch('/api/storage/backup', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password, include_history: Boolean(includeHistory) }),
+      })
+    : await fetch(`/api/storage/backup?include_history=${includeHistory ? 'true' : 'false'}`, {
+        credentials: 'same-origin',
+      });
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
     throw new Error(errBody?.error || `Export failed (HTTP ${res.status})`);
@@ -86,10 +114,11 @@ export async function exportBackup({ includeHistory = false } = {}) {
   return { via: 'browser', filename };
 }
 
-export async function restoreBackup(file) {
+export async function restoreBackup(file, password = '') {
   if (!file) throw new Error('Choose a backup .zip or graywolf.db file first');
   const form = new FormData();
   form.append('file', file);
+  if (password) form.append('password', password);
 
   const res = await fetch('/api/storage/restore', {
     method: 'POST',
