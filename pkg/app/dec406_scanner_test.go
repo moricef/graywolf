@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -58,8 +59,38 @@ func TestScannerStartsAndStops(t *testing.T) {
 	if l := s.log(); l[len(l)-1] != "stopped" {
 		t.Fatalf("no clean stop: %v", l)
 	}
+	t.Setenv("PATH", t.TempDir()) // no installed decoder to fall back on
 	c.ScannerEnabled, c.ScannerPath = true, filepath.Join(dir, "missing")
 	if err := s.apply(c); err == nil {
 		t.Fatal("missing binary accepted")
+	}
+}
+
+// Settings restored from another computer name a path that does not exist
+// here: the installed decoder is used instead.
+func TestResolveScannerPath(t *testing.T) {
+	dir := t.TempDir()
+	installed := filepath.Join(dir, "dec406_scan")
+	if runtime.GOOS == "windows" {
+		installed += ".exe"
+	}
+	if err := os.WriteFile(installed, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	own := filepath.Join(t.TempDir(), "mine")
+	if err := os.WriteFile(own, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for saved, want := range map[string]string{
+		"": installed, filepath.Join(dir, "elsewhere", "dec406_scan"): installed, own: own,
+	} {
+		if got := resolveScannerPath(saved); got != want {
+			t.Errorf("%q: got %q, want %q", saved, got, want)
+		}
+	}
+	t.Setenv("PATH", t.TempDir())
+	if got := resolveScannerPath("/gone"); got != "/gone" {
+		t.Errorf("nothing installed: %q", got)
 	}
 }

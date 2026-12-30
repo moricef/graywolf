@@ -347,6 +347,9 @@ jobs:
           cp rust-bin/linux_amd64/graywolf-modem graywolf-modem-amd64
           cp rust-bin/linux_arm64/graywolf-modem graywolf-modem-arm64
 
+      - name: Fetch the 406 MHz decoder
+        run: ./packaging/fetch-dec406.sh
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
@@ -453,6 +456,10 @@ jobs:
           name: rust-windows-amd64
           path: modem-bin
 
+      - name: Fetch the 406 MHz decoder
+        shell: bash
+        run: ./packaging/fetch-dec406.sh
+
       - name: Install NSIS
         run: choco install nsis --no-progress -y
 
@@ -470,6 +477,7 @@ jobs:
             "/DAPP_VERSION_NUMERIC=$numeric" `
             "/DBINARY_PATH=$binaryPath" `
             "/DMODEM_PATH=$modemPath" `
+            "/DDEC406_DIR=$((Resolve-Path 'dec406-bin/windows_amd64').Path)" `
             "/DOUTFILE=$outFile" `
             packaging/nsis/graywolf.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }

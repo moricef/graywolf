@@ -82,6 +82,21 @@ func findScanner() (string, error) {
 	return exec.LookPath(name)
 }
 
+// resolveScannerPath returns the decoder to run: the saved path, or the
+// installed decoder when that path is empty or no longer exists (settings
+// restored from another computer, for example from Linux to Windows).
+func resolveScannerPath(saved string) string {
+	if saved != "" {
+		if _, err := os.Stat(saved); err == nil || !os.IsNotExist(err) {
+			return saved
+		}
+	}
+	if p, err := findScanner(); err == nil {
+		return p
+	}
+	return saved
+}
+
 func checkScannerPath(path string) error {
 	if path == "" {
 		return fmt.Errorf("no dec406_scan path given")
@@ -125,6 +140,7 @@ func (s *scannerSupervisor) apply(c configstore.Dec406Config) error {
 	if !c.Enabled || !c.ScannerEnabled {
 		return nil
 	}
+	c.ScannerPath = resolveScannerPath(c.ScannerPath)
 	if err := checkScannerPath(c.ScannerPath); err != nil {
 		s.mu.Lock()
 		s.lastExit = err.Error()

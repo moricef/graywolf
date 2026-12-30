@@ -107,11 +107,7 @@ func (m *dec406Module) settings() dec406Settings {
 	s := dec406Settings{Dec406Config: m.cfg, SMTPPasswordSet: m.cfg.SMTPPassword != "", Listening: m.udp != nil, Error: m.lastErr}
 	m.mu.Unlock()
 	s.Scanner = m.scanner.status()
-	if s.ScannerPath == "" {
-		if p, err := findScanner(); err == nil {
-			s.ScannerPath = p
-		}
-	}
+	s.ScannerPath = resolveScannerPath(s.ScannerPath)
 	return s
 }
 
@@ -164,11 +160,7 @@ func (a *App) registerDec406(apiMux *http.ServeMux) {
 			}
 			c.SMTPPassword = old.SMTPPassword
 		}
-		if c.ScannerPath == "" {
-			if p, err := findScanner(); err == nil {
-				c.ScannerPath = p
-			}
-		}
+		c.ScannerPath = resolveScannerPath(c.ScannerPath)
 		if c.UDPAddr == "" {
 			c.UDPAddr = configstore.DefaultDec406UDPAddr
 		}

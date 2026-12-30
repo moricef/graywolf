@@ -32,6 +32,7 @@ pkg/configstore/testdata/*.db-wal
 web/dist/
 dist/
 rust-bin/
+dec406-bin/
 rust-artifacts/
 graywolf-modem-amd64
 graywolf-modem-arm64

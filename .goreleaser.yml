@@ -73,6 +73,10 @@ archives:
       - src: "rust-bin/{{ .Os }}_{{ .Arch }}{{ if and (eq .Arch \"arm\") (eq .Arm \"7\") }}v7{{ end }}/graywolf-modem{{ if eq .Os \"windows\" }}.exe{{ end }}"
         dst: .
         strip_parent: true
+      # The 406 MHz decoder and its libraries (packaging/fetch-dec406.sh).
+      - src: "dec406-bin/{{ .Os }}_{{ .Arch }}{{ if and (eq .Arch \"arm\") (eq .Arm \"7\") }}v7{{ end }}/*"
+        dst: .
+        strip_parent: true
 
 nfpms:
   - id: graywolf
@@ -107,6 +111,19 @@ nfpms:
       # arch (including armv6) uses linux_<arch>.
       - src: "rust-bin/linux_{{ .Arch }}{{ if and (eq .Arch \"arm\") (eq .Arm \"7\") }}v7{{ end }}/graywolf-modem"
         dst: /usr/bin/graywolf-modem
+      # The 406 MHz decoder (packaging/fetch-dec406.sh). There is no armv6
+      # build: that package carries a note instead.
+      - src: "dec406-bin/linux_{{ .Arch }}{{ if and (eq .Arch \"arm\") (eq .Arm \"7\") }}v7{{ end }}/{{ if and (eq .Arch \"arm\") (ne .Arm \"7\") }}README-dec406.txt{{ else }}dec406_scan{{ end }}"
+        dst: "{{ if and (eq .Arch \"arm\") (ne .Arm \"7\") }}/usr/share/doc/graywolf/README-dec406.txt{{ else }}/usr/bin/dec406_scan{{ end }}"
+      - src: "dec406-bin/linux_{{ .Arch }}{{ if and (eq .Arch \"arm\") (eq .Arm \"7\") }}v7{{ end }}/{{ if and (eq .Arch \"arm\") (ne .Arm \"7\") }}README-dec406.txt{{ else }}LICENSE-dec406.txt{{ end }}"
+        dst: "/usr/share/doc/graywolf/{{ if and (eq .Arch \"arm\") (ne .Arm \"7\") }}NO-DECODER.txt{{ else }}LICENSE-dec406.txt{{ end }}"
+    # SDR receiver libraries of dec406_scan. Recommended, not required:
+    # graywolf itself runs without them, and their names vary by release.
+    overrides:
+      deb:
+        recommends: [librtlsdr0, libairspy0, libhackrf0, libiio0]
+      rpm:
+        recommends: [rtl-sdr, airspyone_host, hackrf, libiio]
     scripts:
       postinstall: packaging/scripts/postinstall.sh
       preremove: packaging/scripts/preremove.sh

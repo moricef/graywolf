@@ -5,6 +5,7 @@
 ;   APP_VERSION_NUMERIC 4-part numeric version for VIProductVersion, e.g. 0.10.10.0
 ;   BINARY_PATH         absolute path to staged graywolf.exe
 ;   MODEM_PATH          absolute path to staged graywolf-modem.exe
+;   DEC406_DIR          absolute path to dec406-bin\windows_amd64
 ;
 ; Optional:
 ;   OUTFILE             output installer filename
@@ -116,6 +117,12 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File "/oname=${APP_EXE}"   "${BINARY_PATH}"
   File "/oname=${MODEM_EXE}" "${MODEM_PATH}"
+  ; 406 MHz decoder and its libraries, from packaging/fetch-dec406.sh
+  File "${DEC406_DIR}\dec406_scan.exe"
+  File "${DEC406_DIR}\librtlsdr.dll"
+  File "${DEC406_DIR}\libusb-1.0.dll"
+  File "${DEC406_DIR}\LICENSE-dec406.txt"
+  File "${DEC406_DIR}\LICENSE-libusb.txt"
 
   ; Writable data directory under C:\ProgramData. Same path the old MSI
   ; used, so existing users keep their database on upgrade.
@@ -162,6 +169,11 @@ Section "Uninstall"
 
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\${MODEM_EXE}"
+  Delete "$INSTDIR\dec406_scan.exe"
+  Delete "$INSTDIR\librtlsdr.dll"
+  Delete "$INSTDIR\libusb-1.0.dll"
+  Delete "$INSTDIR\LICENSE-dec406.txt"
+  Delete "$INSTDIR\LICENSE-libusb.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir  "$INSTDIR"
 
