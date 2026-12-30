@@ -86,7 +86,7 @@ func TestCampaignUpdatesOneStationAtATimeAndStopsAtTheFirstFailure(t *testing.T)
 	for _, target := range []string{"ONE", "TWO", "THREE"} {
 		b.add(t, target)
 	}
-	if _, err := b.StartCampaign("", "", false); err != nil {
+	if _, err := b.StartCampaign("", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-b.launched; got != "ONE" {
@@ -112,7 +112,7 @@ func TestCampaignUpdatesOneStationAtATimeAndStopsAtTheFirstFailure(t *testing.T)
 		t.Fatalf("%+v", c)
 	}
 	// Resuming tries the failed station again, never the updated one.
-	if _, err := b.StartCampaign("", "", false); err != nil {
+	if _, err := b.StartCampaign("", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"TWO", "THREE"} {
@@ -133,7 +133,7 @@ func TestCampaignPauseLetsTheRunningUpdateFinish(t *testing.T) {
 	b := newCampaignBench(t, "ONE", "TWO")
 	b.add(t, "ONE")
 	b.add(t, "TWO")
-	if _, err := b.StartCampaign("", "", false); err != nil {
+	if _, err := b.StartCampaign("", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	<-b.launched
@@ -159,7 +159,7 @@ func TestCampaignNeedsConsentAndNeverResumesByItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Consent withdrawn after the step was added.
-	if _, err := b.StartCampaign("", "", false); err != nil {
+	if _, err := b.StartCampaign("", "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if c := b.waitLoop(t); c.State != CampaignStopped || len(b.launched) != 0 {
@@ -194,7 +194,7 @@ func TestCampaignHours(t *testing.T) {
 	b := newCampaignBench(t, "ONE")
 	b.add(t, "ONE")
 	for _, h := range [][2]string{{"9:00", "17:00"}, {"09:00", ""}, {"09:00", "09:00"}, {"25:00", "26:00"}} {
-		if _, err := b.StartCampaign(h[0], h[1], false); err == nil {
+		if _, err := b.StartCampaign(h[0], h[1], false, false); err == nil {
 			t.Error("accepted", h)
 		}
 	}
@@ -228,7 +228,7 @@ func TestCampaignSendsOnceThenUpdatesEachStation(t *testing.T) {
 	if _, err := b.AddCampaignStep("THREE", b.image, Options{ExpectedVersion: "other"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.StartCampaign("", "", true); err != nil {
+	if _, err := b.StartCampaign("", "", true, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"ONE", "TWO", "THREE"} {
@@ -259,7 +259,7 @@ func TestCampaignFallsBackToIndividualUpdates(t *testing.T) {
 	b.add(t, "ONE")
 	b.add(t, "TWO")
 	b.SetGroupLauncher(func([]string, func(string) error) error { return errors.New("port unavailable") })
-	if _, err := b.StartCampaign("", "", true); err != nil {
+	if _, err := b.StartCampaign("", "", true, false); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

@@ -2464,6 +2464,32 @@ definitions:
           type: string
         type: array
     type: object
+  dto.StorageBackupRequest:
+    properties:
+      include_history:
+        type: boolean
+      password:
+        description: Password protects the file; it cannot be recovered.
+        type: string
+    type: object
+  dto.StorageRestoreResponse:
+    properties:
+      config_restored:
+        type: boolean
+      history_restored:
+        type: boolean
+      message:
+        type: string
+      radio_ota_restored:
+        description: |-
+          RadioOTARestored: the backup also carried the radio update keys and
+          station settings.
+        type: boolean
+      restarting:
+        type: boolean
+      staged:
+        type: boolean
+    type: object
   dto.StorageUsageLocation:
     properties:
       bytes:
@@ -2891,6 +2917,89 @@ definitions:
       version:
         type: string
     type: object
+  radioota.Campaign:
+    properties:
+      broadcast:
+        description: |-
+          Broadcast sends an image once to the stations that take the same one,
+          before their individual updates.
+        type: boolean
+      cascade:
+        description: |-
+          Cascade updates the relays before the stations behind them; each target
+          then gets its image from the relay next to it, when it holds the same one.
+        type: boolean
+      created:
+        type: string
+      error:
+        type: string
+      from:
+        description: |-
+          From and To ("HH:MM", local time) bound when an update may start. Both
+          empty: any time. An update already started is not interrupted.
+        type: string
+      group:
+        $ref: '#/definitions/radioota.CampaignGroup'
+      id:
+        type: string
+      state:
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/radioota.CampaignStep'
+        type: array
+      to:
+        type: string
+    type: object
+  radioota.CampaignGroup:
+    properties:
+      error:
+        type: string
+      members:
+        items:
+          $ref: '#/definitions/radioota.CampaignGroupMember'
+        type: array
+      sha256:
+        type: string
+      state:
+        description: running, done or failed
+        type: string
+      total:
+        type: integer
+    type: object
+  radioota.CampaignGroupMember:
+    properties:
+      error:
+        type: string
+      target:
+        type: string
+      written:
+        type: integer
+    type: object
+  radioota.CampaignStep:
+    properties:
+      error:
+        type: string
+      expected_version:
+        type: string
+      finished:
+        type: string
+      job_id:
+        type: string
+      options:
+        $ref: '#/definitions/radioota.Options'
+      served_by:
+        description: 'ServedBy: the relay updated before it, chosen to send the image.'
+        type: string
+      sha256:
+        type: string
+      started:
+        type: string
+      state:
+        type: string
+      target:
+        type: string
+    type: object
   radioota.DeltaPackage:
     properties:
       base_sha256:
@@ -2949,6 +3058,9 @@ definitions:
         items:
           $ref: '#/definitions/radioota.Hop'
         type: array
+      compressed_size:
+        description: 'CompressedSize: the image went as compressed pages of this total size.'
+        type: integer
       controller_service_restored:
         type: boolean
       delta_base_sha256:
@@ -3052,6 +3164,9 @@ definitions:
     type: object
   radioota.Options:
     properties:
+      allow_older:
+        description: AllowOlder accepts an image older than the one the station runs.
+        type: boolean
       delta_base:
         description: |-
           DeltaBase sends the patch already created by CreateDelta from the image
@@ -3109,6 +3224,9 @@ definitions:
     properties:
       bridge:
         type: string
+      campaigns:
+        description: Campaigns is the operator's consent to update this station from a campaign.
+        type: boolean
       chain:
         description: Chain lists further relays after Via, nearest first, towards the target.
         items:
@@ -8628,6 +8746,99 @@ paths:
       summary: Test rigctld connection
       tags:
         - ptt
+  /radio-ota-campaign:
+    delete:
+      operationId: removeRadioOTACampaign
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: 'null: no campaign is left'
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Remove a campaign that is not running, with the images it kept
+      tags:
+        - radio-ota
+    get:
+      operationId: getRadioOTACampaign
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+      security:
+        - CookieAuth: []
+      summary: Get the update campaign, null when there is none
+      tags:
+        - radio-ota
+  /radio-ota-campaign/pause:
+    post:
+      operationId: pauseRadioOTACampaign
+      parameters:
+        - description: Also pause the running transfer
+          in: query
+          name: now
+          type: boolean
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Pause the campaign after the running update, or at once
+      tags:
+        - radio-ota
+  /radio-ota-campaign/start:
+    post:
+      operationId: startRadioOTACampaign
+      parameters:
+        - description: Earliest local time an update may start, HH:MM
+          in: query
+          name: from
+          type: string
+        - description: Latest local time an update may start, HH:MM
+          in: query
+          name: to
+          type: string
+        - description: Send an image once to the stations that take the same one
+          in: query
+          name: broadcast
+          type: boolean
+        - description: Update relays first; each one then sends the image to the stations behind it
+          in: query
+          name: cascade
+          type: boolean
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Start or resume the campaign
+      tags:
+        - radio-ota
   /radio-ota-signing-key:
     delete:
       operationId: removeRadioOTASigningKey
@@ -8744,6 +8955,48 @@ paths:
       summary: Get radio OTA station settings and progress
       tags:
         - radio-ota
+  /radio-ota/{target}/campaign:
+    post:
+      consumes:
+        - application/octet-stream
+      operationId: addRadioOTACampaignStep
+      parameters:
+        - description: Station RF identity
+          in: path
+          name: target
+          required: true
+          type: string
+        - description: Expected firmware version
+          in: query
+          name: expected_version
+          required: true
+          type: string
+        - description: Application image; same options as the firmware endpoint
+          in: body
+          name: firmware
+          required: true
+          schema:
+            type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/radioota.Campaign'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "409":
+          description: The campaign is running
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Add one station update to the campaign; nothing is transmitted
+      tags:
+        - radio-ota
   /radio-ota/{target}/delta:
     post:
       consumes:
@@ -8844,6 +9097,10 @@ paths:
         - description: Explicitly discard the old inactive candidate and its resume point
           in: query
           name: replace_existing
+          type: boolean
+        - description: Accept a firmware version older than the one the station runs
+          in: query
+          name: allow_older
           type: boolean
         - description: Require target Wi-Fi off and no active IP interface
           in: query
@@ -9617,6 +9874,130 @@ paths:
       summary: System status dashboard
       tags:
         - status
+  /storage/backup:
+    get:
+      description: |-
+        Creates a hot SQLite snapshot of graywolf.db (and optionally
+        graywolf-history.db when include_history=true) and streams a
+        zip archive containing manifest.json, the database file(s) and
+        the radio update keys and station settings. This variant is not
+        encrypted: the file holds the station command keys in clear.
+      operationId: exportStorageBackup
+      parameters:
+        - description: Include graywolf-history.db
+          in: query
+          name: include_history
+          type: boolean
+      produces:
+        - application/zip
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "501":
+          description: Not Implemented
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Export configuration and optional history database backup
+      tags:
+        - storage
+    post:
+      consumes:
+        - application/json
+      description: |-
+        Same content as the GET variant, encrypted with the given
+        password in the age format (age-encryption.org/v1).
+      operationId: exportProtectedStorageBackup
+      parameters:
+        - description: Password and options
+          in: body
+          name: body
+          required: true
+          schema:
+            $ref: '#/definitions/dto.StorageBackupRequest'
+      produces:
+        - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "501":
+          description: Not Implemented
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Export a password-protected backup
+      tags:
+        - storage
+  /storage/restore:
+    post:
+      consumes:
+        - multipart/form-data
+      description: |-
+        Accepts a Graywolf backup .zip archive, its password-protected
+        .zip.age form, or a raw graywolf.db SQLite file, validates integrity and schema compatibility,
+        stages the database(s) for atomic replacement, and triggers
+        an in-process restart when wired.
+      operationId: restoreStorageBackup
+      parameters:
+        - description: Backup .zip, .zip.age or graywolf.db file
+          in: formData
+          name: file
+          required: true
+          type: file
+        - description: Password of a protected backup
+          in: formData
+          name: password
+          type: string
+      produces:
+        - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.StorageRestoreResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+        "501":
+          description: Not Implemented
+          schema:
+            $ref: '#/definitions/webtypes.ErrorResponse'
+      security:
+        - CookieAuth: []
+      summary: Restore configuration and optional history database from backup
+      tags:
+        - storage
   /storage/usage:
     get:
       description: |-

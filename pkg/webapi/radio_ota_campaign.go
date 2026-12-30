@@ -55,6 +55,7 @@ func (s *Server) getRadioOTACampaign(w http.ResponseWriter, r *http.Request) {
 // @Param from query string false "Earliest local time an update may start, HH:MM"
 // @Param to query string false "Latest local time an update may start, HH:MM"
 // @Param broadcast query bool false "Send an image once to the stations that take the same one"
+// @Param cascade query bool false "Update relays first; each one then sends the image to the stations behind it"
 // @Success 200 {object} radioota.Campaign
 // @Failure 400 {object} webtypes.ErrorResponse
 // @Security CookieAuth
@@ -63,7 +64,7 @@ func (s *Server) startRadioOTACampaign(w http.ResponseWriter, r *http.Request) {
 	if !s.requireRemoteActions(w) {
 		return
 	}
-	c, err := s.ota().StartCampaign(r.URL.Query().Get("from"), r.URL.Query().Get("to"), r.URL.Query().Get("broadcast") == "true")
+	c, err := s.ota().StartCampaign(r.URL.Query().Get("from"), r.URL.Query().Get("to"), r.URL.Query().Get("broadcast") == "true", r.URL.Query().Get("cascade") == "true")
 	if err != nil {
 		s.radioOTAError(w, r, err)
 		return

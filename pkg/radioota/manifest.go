@@ -423,6 +423,8 @@ func manifestStatusText(status byte) string {
 		return "the signed image is built for another board"
 	case 12:
 		return "the station does not run the base image of this patch: use the complete image"
+	case 13:
+		return "the station runs a newer version: tick \"Install an older version\" to go back"
 	}
 	return ""
 }
@@ -434,9 +436,9 @@ func sha256Sum(b []byte) [32]byte { return sha256.Sum256(b) }
 const patchStorageOccupied = "the patch storage of this station already holds another transfer: tick Discard the previous inactive candidate to replace it, or choose the other slot on an 8 MB board"
 
 // manifestRefusal turns an engine error carrying a station's signed-manifest
-// refusal (statuses 6-12) into the operator text; "" for other errors.
+// refusal (statuses 6-13) into the operator text; "" for other errors.
 func manifestRefusal(err string) string {
-	for status := byte(6); status <= 12; status++ {
+	for status := byte(6); status <= 13; status++ {
 		if text := manifestStatusText(status); strings.Contains(err, text) {
 			return "The station refused the update: " + text + "."
 		}

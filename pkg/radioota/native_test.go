@@ -2,6 +2,7 @@ package radioota
 
 import (
 	"bytes"
+	"compress/flate"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -100,6 +101,26 @@ type fakeOTA struct {
 	// take 5 s to reach the station and 5 s to come back.
 	expireSessions bool
 	armedAt        time.Time
+	// inflates: the station reads compressed pages; rewinds: it asks again for
+	// the page before its durable offset when a transfer resumes.
+	inflates, rewinds bool
+	refusesConsent    bool // firmware older than the version check
+	decodedSize       uint32
+	newVersion        string // version of the image, "new" by default
+	consents          []uint32
+}
+
+func inflatePages(container []byte, size uint32) ([]byte, error) {
+	var out []byte
+	for len(container) > 2 {
+		n := int(binary.BigEndian.Uint16(container))
+		page, err := io.ReadAll(flate.NewReader(bytes.NewReader(container[2 : 2+n])))
+		if err != nil || len(page) != int(min(4096, size-uint32(len(out)))) {
+			return nil, fmt.Errorf("bad page record: %d bytes, %w", len(page), err)
+		}
+		out, container = append(out, page...), container[2+n:]
+	}
+	return out, nil
 }
 
 func newFakeOTA(board uint32) *fakeOTA {
@@ -356,8 +377,13 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return len(b), nil
 			}
 		case opManifest:
+			p.consents = append(p.consents, offset)
 			p.signedManifests = append(p.signedManifests, append([]byte{}, payload...))
 			if !p.signing {
+				p.reply(op, 1, offset, nil)
+				return len(b), nil
+			}
+			if offset != 0 && p.refusesConsent {
 				p.reply(op, 1, offset, nil)
 				return len(b), nil
 			}
@@ -370,6 +396,18 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			if p.fault == "storage-occupied" {
 				p.reply(op, 9, offset, nil)
 				return len(b), nil
+			}
+			if len(payload) == 47 && payload[42] == 1 {
+				if !p.inflates || p.depot != 0 {
+					p.reply(op, 1, offset, nil) // firmware without compressed pages
+					return len(b), nil
+				}
+				p.decodedSize = binary.BigEndian.Uint32(payload[43:47])
+				payload = payload[:40]
+				if p.rewinds && p.committed >= 4096 {
+					p.committed -= 4096
+					p.currentBase, p.mask = p.committed, 0
+				}
 			}
 			p.startsSigned = append(p.startsSigned, p.manifestReady)
 			p.manifestCount++
@@ -445,7 +483,13 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return len(b), nil
 			}
 		case 18:
-			if p.patchImage == 0 && sha256.Sum256(p.received) != p.sha || p.committed != uint32(len(p.received)) {
+			decoded := p.received
+			if p.decodedSize != 0 {
+				if decoded, err = inflatePages(p.received, p.decodedSize); err != nil {
+					return 0, err
+				}
+			}
+			if p.patchImage == 0 && sha256.Sum256(decoded) != p.sha || p.committed != uint32(len(p.received)) {
 				return 0, errors.New("image verification failed")
 			}
 		case 19, 10:
@@ -463,7 +507,9 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 			p.running = 0x1f0000
 			p.boot = p.running
 			p.pending = true
-			p.version = "new"
+			if p.version = "new"; p.newVersion != "" {
+				p.version = p.newVersion
+			}
 			if p.fault == "activate-timeout" {
 				return len(b), nil
 			}
@@ -719,6 +765,7 @@ func TestNativeSignedManifest(t *testing.T) {
 			p.image = bytes.Repeat([]byte{0x5a}, 8500)
 			p.image[0] = 0xe9
 			p.signing = mode != "old-firmware"
+			p.inflates = p.signing
 			if mode == "refused" {
 				p.manifestStatus = 7
 			}
@@ -753,7 +800,7 @@ func TestNativeSignedManifest(t *testing.T) {
 						t.Fatalf("WINDOW_START %d without the same verified manifest", i)
 					}
 				}
-				if !strings.Contains(out.String(), "manifest_accepted") || !bytes.Equal(p.received, p.image) {
+				if got, err := inflatePages(p.received, p.decodedSize); err != nil || !strings.Contains(out.String(), "manifest_accepted") || !bytes.Equal(got, p.image) {
 					t.Fatal("signed transfer incomplete", out.String())
 				}
 				if mode == "recovery" && (!strings.Contains(out.String(), "link_recovered") || len(p.startsSigned) < 2) {

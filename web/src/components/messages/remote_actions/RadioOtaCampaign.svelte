@@ -4,7 +4,7 @@
   // refreshKey changes when the window above adds an update.
   let { refreshKey = 0 } = $props();
   let campaign = $state(null), err = $state(''), busy = $state(false);
-  let shown = $state(false), from = $state(''), to = $state(''), broadcast = $state(false);
+  let shown = $state(false), from = $state(''), to = $state(''), broadcast = $state(false), cascade = $state(false);
   const running = $derived(campaign?.state === 'running');
   const updating = $derived(!!campaign?.steps.some(step => step.state === 'running'));
   const sending = $derived(campaign?.group?.state === 'running');
@@ -32,7 +32,7 @@
   function start() {
     const names = campaign.steps.filter(step => step.state !== 'succeeded').map(step => `${step.target} (${step.expected_version})`);
     if (!window.confirm(`Update these stations one after the other?\n${names.join('\n')}\nEach station and its relays leave APRS service during their own update. The first update that is not confirmed stops the campaign.`)) return;
-    send(`/start?${new URLSearchParams({from, to, broadcast:String(broadcast)})}`);
+    send(`/start?${new URLSearchParams({from, to, broadcast:String(broadcast), cascade:String(cascade)})}`);
   }
   function remove() {
     if (window.confirm('Remove this campaign and the firmware files it kept? The stations are not changed.')) send('', 'DELETE');
@@ -56,6 +56,8 @@
       </div>
       <label><input type="checkbox" bind:checked={broadcast} />Send an image once to the stations that take the same one</label>
       <details class="help"><summary>?</summary><p>For up to four stations heard directly by the controller, with firmware OTA2.8 or later and the same OTA radio settings. They all leave APRS service during the shared transfer. Each one is then activated and confirmed on its own; a station that missed part of the image receives the rest at that moment.</p></details>
+      <label><input type="checkbox" bind:checked={cascade} />Update station by station: each relay then sends the image to the station behind it</label>
+      <details class="help"><summary>?</summary><p>Graywolf updates the relays first, then the stations behind them, whatever the order above. When the relay next to a station holds the same image, installed or kept in its image depot, that relay sends it from its own flash instead of repeating it from Graywolf. Each relay needs a control key in Graywolf and firmware OTA2.14 or later. The first update that is not confirmed stops the campaign.</p></details>
     {:else if running && campaign.from}<p>Updates start between {campaign.from} and {campaign.to}, Graywolf local time.</p>{/if}
     <div class="buttons">
       {#if !running && left}<Button onclick={start} disabled={busy || updating || sending}>{campaign.state === 'draft' ? 'Start campaign' : 'Resume campaign'}</Button>{/if}

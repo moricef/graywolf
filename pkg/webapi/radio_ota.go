@@ -416,6 +416,7 @@ func (s *Server) saveRadioOTA(w http.ResponseWriter, r *http.Request) {
 // @Param target path string true "Station RF identity"
 // @Param expected_version query string true "Expected firmware version reported by the target after reboot"
 // @Param replace_existing query boolean false "Explicitly discard the old inactive candidate and its resume point"
+// @Param allow_older query boolean false "Accept a firmware version older than the one the station runs"
 // @Param require_offline query boolean false "Require target Wi-Fi off and no active IP interface"
 // @Param exercise_confirm_timeout query boolean false "Validation only: withhold confirmation, observe rollback, reactivate and confirm"
 // @Param delta_base query string false "SHA-256 of the running image: send the patch created from it instead of the complete image"
@@ -496,7 +497,7 @@ func (s *Server) readRadioOTARequest(w http.ResponseWriter, r *http.Request, pre
 		}
 		opts.DeltaSlot = slot
 	}
-	for name, dst := range map[string]*bool{"replace_existing": &opts.ReplaceExisting, "require_offline": &opts.RequireOffline, "exercise_confirm_timeout": &opts.ExerciseConfirmTimeout, "unsigned": &opts.Unsigned} {
+	for name, dst := range map[string]*bool{"replace_existing": &opts.ReplaceExisting, "require_offline": &opts.RequireOffline, "exercise_confirm_timeout": &opts.ExerciseConfirmTimeout, "unsigned": &opts.Unsigned, "allow_older": &opts.AllowOlder} {
 		if values, present := r.URL.Query()[name]; present {
 			if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
 				badRequest(w, "invalid boolean option: "+name)

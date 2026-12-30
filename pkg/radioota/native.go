@@ -65,6 +65,12 @@ type nativeEngine struct {
 	discardDepot bool
 	// Operator-signed manifest sent before each WINDOW_START, or nil.
 	signedManifest []byte
+	// allowOlder: the operator accepts a version older than the running one;
+	// older: that is the case of this update.
+	allowOlder, older bool
+	// transferred is the size of what went over the air: the image, or its
+	// compressed pages.
+	transferred uint32
 	// Patch sent instead of the image, with its signed base, or nil. The
 	// station rebuilds the image from it in its inactive application slot.
 	patch     []byte
@@ -87,7 +93,17 @@ func (e *nativeEngine) sendSignedManifest() error {
 		e.emit("manifest_unsupported", map[string]any{"message": "The station firmware predates signed manifests; the image is sent unsigned"})
 		return nil
 	}
-	if _, err = e.request(opManifest, 0, e.signedManifest, 0, 8); err != nil {
+	// Offset 1 accepts an older version. Firmware without that check refuses it.
+	var consent uint32
+	if e.older {
+		consent = 1
+	}
+	_, err = e.request(opManifest, consent, e.signedManifest, 0, 8)
+	var refused *protocolError
+	if consent != 0 && errors.As(err, &refused) && refused.Status == 1 {
+		_, err = e.request(opManifest, 0, e.signedManifest, 0, 8)
+	}
+	if err != nil {
 		return fmt.Errorf("signed manifest refused: %w", err)
 	}
 	e.emit("manifest_accepted", map[string]any{"key_id": e.signedManifest[1]})
@@ -509,10 +525,36 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 		manifest = binary.BigEndian.AppendUint32(manifest, uint32(len(image)))
 		image = e.patch
 	}
+	plain, plainManifest := image, manifest
+	compressed := e.patch == nil && e.depotSlot < 0
+	if compressed {
+		// Coding 1: the size is that of the container; the SHA-256 and the
+		// last field describe the image it decodes to.
+		container, err := deflatePages(image)
+		if err != nil {
+			return radioReply{}, err
+		}
+		if compressed = len(container) < len(image); compressed {
+			manifest = append([]byte{}, manifest...)
+			binary.BigEndian.PutUint32(manifest[:4], uint32(len(container)))
+			manifest = append(manifest, 0, 128, 1)
+			manifest = binary.BigEndian.AppendUint32(manifest, uint32(len(image)))
+			image = container
+		}
+	}
 	if err := e.sendSignedManifest(); err != nil {
 		return radioReply{}, err
 	}
 	initial, err := e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
+	var refused *protocolError
+	if compressed && errors.As(err, &refused) && (refused.Status == 1 || refused.Status == statusBusy) {
+		// Older firmware, or an interrupted transfer of the plain image.
+		image, manifest, compressed = plain, plainManifest, false
+		e.emit("compression_refused", map[string]any{"status": refused.Status})
+		if err = e.sendSignedManifest(); err == nil {
+			initial, err = e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
+		}
+	}
 	if err != nil {
 		return radioReply{}, err
 	}
@@ -520,6 +562,9 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	total := uint32(len(image))
 	if position > total || (position != total && position%4096 != 0) {
 		return radioReply{}, errors.New("invalid durable receiver offset")
+	}
+	if e.transferred = total; compressed {
+		e.emit("compressed", map[string]any{"image_bytes": len(plain), "container_bytes": total})
 	}
 	e.emit("durable_progress", map[string]any{"written": position, "total": total})
 	started := e.clock.Now()
@@ -602,7 +647,13 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 				return radioReply{}, err
 			}
 			resumed := restored.Written
-			if resumed < position || resumed > position+length || (resumed != total && resumed%4096 != 0) {
+			// A page record may span two transport pages: after a reset the
+			// station asks again for the page that holds its beginning.
+			earliest := position
+			if compressed {
+				earliest -= min(position, 2*4096)
+			}
+			if resumed < earliest || resumed > position+length || (resumed != total && resumed%4096 != 0) {
 				return radioReply{}, errors.New("unexpected durable offset after link recovery")
 			}
 			position = resumed
@@ -816,6 +867,13 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	if e.prepareRouting {
 		e.emit("route_authenticated", map[string]any{"reply": before, "written": beforeReply.Written})
 	}
+	if (e.depotSlot < 0 || e.patch != nil) && olderVersion(opts.ExpectedVersion, before.Version) {
+		if !opts.AllowOlder {
+			return fmt.Errorf("the station already runs %s, newer than %s: tick \"Install an older version\" to go back", before.Version, opts.ExpectedVersion)
+		}
+		e.older = true
+		e.emit("older_version_accepted", map[string]any{"running": before.Version, "version": opts.ExpectedVersion})
+	}
 	if e.preflightOnly {
 		if delta != nil {
 			if err := delta.checkRunningBase(before); err != nil {
@@ -917,7 +975,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	if proof.Running != before.Running || proof.Boot != before.Boot {
 		return errors.New("boot partition changed before activation")
 	}
-	transferred := uint32(len(image))
+	transferred := e.transferred
 	if e.patch != nil {
 		transferred = uint32(len(e.patch))
 		e.emit("delta_stored", map[string]any{"slot": e.depotSlot + 1, "sha256": shaText, "bytes": len(e.patch)})
@@ -1083,6 +1141,7 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 	fs.StringVar(&opts.ExpectedVersion, "expected-version", "", "")
 	fs.BoolVar(&opts.ReplaceExisting, "replace-existing", false, "")
 	fs.BoolVar(&opts.RequireOffline, "require-offline", false, "")
+	fs.BoolVar(&opts.AllowOlder, "allow-older", false, "")
 	fs.BoolVar(&opts.ExerciseConfirmTimeout, "exercise-confirm-timeout", false, "")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -1169,8 +1228,8 @@ func runNative(args []string, out io.Writer, open func(string) (otaPort, error),
 		if serveAddress == "" || serveFrom == target || serveFrom == source {
 			return errors.New("a serving station needs its own identity and its RF address")
 		}
-		if relay != "" && (relay != serveAddress || len(chain) > 0 || relayKey != nil) {
-			return errors.New("the serving station must be the only relay to the target, on the same service profile")
+		if last := lastRelay(relay, chain); last != "" && (last != serveAddress || relayKey != nil) {
+			return errors.New("the serving station must be the relay next to the target, on the same service profile")
 		}
 		if serveKey, err = loadKey(serveKeyFile); err != nil {
 			return err
@@ -1309,18 +1368,34 @@ func parseChain(text, source, target, first string) ([]hop, error) {
 	return chain, nil
 }
 
+// lastRelay is the relay that hears the target, "" without any relay.
+func lastRelay(first string, chain []hop) string {
+	if len(chain) > 0 {
+		return chain[len(chain)-1].Call
+	}
+	return first
+}
+
 // serveImage has the serving station send the image it runs. The target gets
 // the signed manifest and the serving authorisation on the normal profile;
 // both stations then use the transfer profile, the serving station runs the
 // page loop, and this engine only polls its progress. The target checks the
 // SHA-256 at WINDOW_FINISH; activation stays with this engine.
 func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error) {
-	relayed := e.relay != ""
+	relayed, chained := e.relay != "", len(e.chain) > 0
 	server := &nativeEngine{bridge: e.bridge, clock: e.clock, key: e.serveKey, source: e.source, target: e.serveFrom,
 		normal: e.normal, transfer: e.transfer, normalTimeout: e.normalTimeout, responseTimeout: e.normalTimeout,
 		windowTimeout: e.windowTimeout, counterFile: filepath.Join(filepath.Dir(e.counterFile), key(e.source+"\x00"+e.serveFrom)+".counter"),
 		pauseFile: e.pauseFile, event: e.event}
+	if chained {
+		// The serving station is itself behind relays: its orders take them too.
+		server.relay, server.routeKey, server.chain = e.relay, e.routeKey, e.chain
+		if e.bridge.command("BRIDGE WATCH ROUTE?", "BRIDGE WATCH ROUTE AVAILABLE", time.Second, time.Second) != nil {
+			return radioReply{}, fmt.Errorf("serving station %s is behind other relays: the USB controller needs firmware OTA2.14 or later to follow it", e.serveFrom)
+		}
+	}
 	total := uint32(len(image))
+	e.transferred = total
 	manifest := make([]byte, 40)
 	binary.BigEndian.PutUint32(manifest[:4], total)
 	copy(manifest[4:36], sha[:])
@@ -1328,6 +1403,9 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	// Both stations switch before the manifest: a target with an open
 	// manifest refuses a profile change, as in the controller's own transfer.
 	if _, err := server.hello(3); err != nil {
+		if chained && errors.Is(err, errRadioTimeout) {
+			return radioReply{}, fmt.Errorf("serving station %s does not answer through the other relays: each of them needs firmware OTA2.14 or later", e.serveFrom)
+		}
 		return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
 	}
 	if relayed {
@@ -1380,9 +1458,15 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	body = append(body, sha[:]...)
 	body = binary.BigEndian.AppendUint32(body, e.boardID)
 	body = binary.BigEndian.AppendUint32(body, start)
-	body = binary.BigEndian.AppendUint32(body, uint32(e.windowTimeout/time.Millisecond))
+	// The two stations hear each other: no relay on that link.
+	body = binary.BigEndian.AppendUint32(body, uint32(serveReplyTimeout/time.Millisecond))
 	watch := capability.Written == serveReportsV1 && e.canWatch()
-	if watch {
+	switch {
+	case chained && !watch:
+		return radioReply{}, fmt.Errorf("serving station %s cannot send its reports through the other relays: update its firmware", e.serveFrom)
+	case chained:
+		body = append(body, byte(e.orderWindow()/time.Second))
+	case watch:
 		body = append(body, 1)
 	}
 	if _, err = server.request(opServe, 0, body, 0, 4); err != nil {
@@ -1394,7 +1478,12 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	}
 	e.emit("serve_started", map[string]any{"server": e.serveFrom, "written": start, "total": total})
 	started := e.clock.Now()
-	if err = e.followServing(server, start, total, watch); err != nil {
+	if chained {
+		err = e.followChain(server, start, total)
+	} else {
+		err = e.followServing(server, start, total, watch)
+	}
+	if err != nil {
 		// Pause and restart use the transfer profile. A signed terminal
 		// failure on the normal profile means the server has already stopped.
 		if e.fast {
@@ -1407,7 +1496,22 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		return radioReply{}, err
 	}
 	e.clock.Sleep(2 * time.Second)
-	result, err := e.request(opWindowFinish, total, nil, max(12*time.Second, e.normalTimeout), 16)
+	attempts := 16
+	if chained {
+		attempts = 2
+	}
+	result, err := e.request(opWindowFinish, total, nil, max(12*time.Second, e.normalTimeout), attempts)
+	if chained && errors.Is(err, errRadioTimeout) {
+		// The last report took so long that the target closed its session.
+		// It keeps the complete image: open a new session on it.
+		if _, err = e.hello(3); err == nil {
+			if err = e.sendSignedManifest(); err == nil {
+				if _, err = e.request(opWindowStart, 0, manifest, e.normalTimeout, 4); err == nil {
+					result, err = e.request(opWindowFinish, total, nil, e.normalTimeout, 4)
+				}
+			}
+		}
+	}
 	if err != nil {
 		return radioReply{}, err
 	}
@@ -1589,6 +1693,116 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 				}
 				lastHeard = e.clock.Now()
 			}
+		}
+	}
+}
+
+// followChain follows a station that serves behind other relays. Those relays
+// return to their own service after 60 s; only the reports of the serving
+// station come through them, on the normal profile. It also takes orders there,
+// for a moment after one report in four.
+func (e *nativeEngine) followChain(server *nativeEngine, written, total uint32) error {
+	started := e.clock.Now()
+	heard, asked := started, started
+	var ordered time.Time
+	var seq, repairs uint32
+	restart := filepath.Join(filepath.Dir(e.pauseFile), "restart-server.request")
+	server.closing = true // a pause request must not block the orders below
+	if err := e.startWatch(written, total); err != nil {
+		return err
+	}
+	for {
+		now := e.clock.Now()
+		switch {
+		case !e.watching:
+			return errors.New("the USB controller stopped following the serving station; resume to continue")
+		case now.Sub(started) > 2*time.Hour:
+			return errors.New("serving exceeded two hours")
+		case now.Sub(heard) > 10*time.Minute:
+			return errors.New("serving station not heard for ten minutes; resume to continue")
+		case now.Sub(asked) > 150*time.Second && now.Sub(heard) > 150*time.Second:
+			// It answers here only when it no longer serves.
+			asked = now
+			if err := e.bridgeProfile(false); err != nil {
+				return err
+			}
+			status, err := server.request(opServeStatus, 0, nil, e.normalTimeout, 1)
+			if errors.Is(err, errRadioTimeout) {
+				if _, herr := server.hello(1); herr == nil {
+					return errors.New("serving station is no longer serving (restarted?); resume to continue")
+				}
+			} else if err != nil {
+				return err
+			} else if status.Serve == nil {
+				return errors.New("serving station sent no progress")
+			} else {
+				switch status.Serve.State {
+				case serveFailed:
+					return fmt.Errorf("serving station stopped with failure %d at %d bytes", status.Serve.Failure, status.Serve.Position)
+				case serveDone:
+					return nil
+				case 0:
+					return errors.New("serving station is no longer serving (restarted?); resume to continue")
+				}
+				heard = e.clock.Now()
+			}
+			if err = e.startWatch(written, total); err != nil {
+				return err
+			}
+			continue
+		}
+		line, err := e.bridge.line()
+		if err != nil {
+			return err
+		}
+		r, ok := server.report(line, seq, written, total, repairs)
+		if !ok {
+			continue
+		}
+		s := r.Serve
+		seq, written, repairs, heard = r.Offset, s.Position, s.Repairs, e.clock.Now()
+		e.emit("serve_progress", map[string]any{"written": written, "total": total, "repairs": repairs, "report": seq, "failure": s.Failure, "state": s.State})
+		switch s.State {
+		case serveFailed:
+			return fmt.Errorf("serving station stopped with failure %d at %d bytes", s.Failure, written)
+		case serveDone:
+			return e.waitForFinalReports()
+		}
+		pause := e.checkPause()
+		_, restartErr := os.Stat(restart)
+		if pause == nil && restartErr != nil || seq%serveOrderEvery != 0 {
+			continue
+		}
+		op := byte(opServeStop)
+		if pause == nil {
+			op = opRestart
+			e.emit("serve_restart_requested", map[string]any{"server": e.serveFrom})
+		}
+		if ordered.IsZero() {
+			ordered = heard
+		}
+		if err = e.bridgeProfile(false); err != nil {
+			return err
+		}
+		if _, err = server.request(op, 0, nil, e.normalTimeout, 1); err == nil {
+			_ = os.Remove(restart)
+			if op == opServeStop {
+				e.emit("serve_stopped", map[string]any{"server": e.serveFrom})
+				return pause
+			}
+			e.emit("serve_restart_sent", map[string]any{"server": e.serveFrom})
+			return errors.New("serving station restarted on request; resume to continue")
+		}
+		if op == opServeStop {
+			e.emit("serve_stop_unconfirmed", map[string]any{"server": e.serveFrom})
+			if e.clock.Now().Sub(ordered) > 15*time.Minute {
+				return pause // it ends the transfer by itself
+			}
+		} else {
+			e.emit("serve_restart_unconfirmed", map[string]any{"server": e.serveFrom})
+		}
+		if err = e.startWatch(written, total); err != nil {
+			return err
 		}
 	}
 }

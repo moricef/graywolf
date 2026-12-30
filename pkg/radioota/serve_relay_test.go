@@ -2,10 +2,12 @@ package radioota
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The target hears only the serving station, which relays the signed orders
@@ -74,16 +76,18 @@ func TestServedThroughTheRelayingStation(t *testing.T) {
 	}
 }
 
-func TestServingStationMustBeTheOnlyRelay(t *testing.T) {
+func TestServingStationMustBeTheLastRelay(t *testing.T) {
 	for name, c := range map[string]struct {
 		via   string
 		chain []Hop
 		want  string
+		line  string
 	}{
 		"direct":       {},
 		"same station": {via: "GENATX"},
-		"other relay":  {via: "OTHER", want: "only relay"},
-		"second relay": {via: "GENATX", chain: []Hop{{Callsign: "THIRD", Recipient: "THIRD"}}, want: "only relay"},
+		"other relay":  {via: "OTHER", want: "next to the target"},
+		"second relay": {via: "GENATX", chain: []Hop{{Callsign: "THIRD", Recipient: "THIRD"}}, want: "next to the target"},
+		"last relay":   {via: "THIRD", chain: []Hop{{Callsign: "GENATX", Recipient: "GENATX"}}, line: "--via THIRD"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			started := make(chan []string, 1)
@@ -109,8 +113,95 @@ func TestServingStationMustBeTheOnlyRelay(t *testing.T) {
 			}
 			line := strings.Join(<-started, " ")
 			wait(t, s, "BALEST")
-			if !strings.Contains(line, "--serve-from GENATX") || strings.Contains(line, "--via GENATX") != (c.via != "") {
+			if !strings.Contains(line, "--serve-from GENATX") || !strings.Contains(line, c.line) || strings.Contains(line, "--via GENATX") != (c.via == "GENATX") {
 				t.Fatal(line)
+			}
+		})
+	}
+}
+
+// chainPort: controller > F4MLV-10 > F4MLV-11 (serves) > target. The
+// preparation commands and the transfer share one simulated target.
+type chainPort struct {
+	*servePort
+	prep    *preparedPort
+	expires bool // the target closes its session before WINDOW_FINISH
+}
+
+func (c *chainPort) Write(b []byte) (int, error) {
+	if bytes.HasPrefix(b, []byte("TXRAW ")) {
+		return c.prep.Write(b)
+	}
+	if c.expires && bytes.HasPrefix(b, []byte("TX ")) {
+		if raw, err := hex.DecodeString(strings.TrimSpace(string(b[3:]))); err == nil && raw[17] == opWindowFinish {
+			c.expires, c.sessionClosed = false, true
+		}
+	}
+	return c.servePort.Write(b)
+}
+
+func TestServedBehindOtherRelays(t *testing.T) {
+	for mode, want := range map[string]string{
+		"reports": "", "gap": "", "late-finish": "", "silent-end": "",
+		"pause": "paused", "restart": "restarted on request", "failure": "failure 3",
+		"lost": "not heard for ten minutes", "deaf": "each of them needs firmware", "old-controller": "USB controller needs firmware",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			s := newServePort("")
+			prep := preparedFake(0x54474732, "F4MLV-10")
+			prep.chainRF = map[string]string{"RELAYY": "F4MLV-11"}
+			prep.image = bytes.Repeat([]byte{0x5a}, 60000)
+			prep.image[0] = 0xe9
+			s.fakeOTA, s.running, s.name, s.address = prep.fakeOTA, prep.image, "F4MLV-11", "F4MLV-11"
+			s.chained, s.canRelay, s.capable, s.watchBridge = true, true, true, true
+			s.watchRoute, s.reportMode = mode != "old-controller", mode
+			switch mode {
+			case "pause":
+				s.pauseAt = 4096
+			case "restart":
+				s.restartAt = 4096
+			case "deaf":
+				s.fail = mode
+			}
+			port := &chainPort{servePort: s, prep: prep, expires: mode == "late-finish"}
+			args := append(serveArgs(t, s), "--prepare-route", "--recipient", prep.rfTarget, "--relay-recipient", prep.rfRelay, "--chain", "F4MLV-11:RELAYY")
+			if mode == "silent-end" {
+				// Every report is lost; the station then answers, idle, that it is done.
+				s.reportMode = "lost"
+				s.clock.onSleep = func(time.Duration) {
+					if s.serving && s.clock.at.Sub(s.started) > 5*time.Minute {
+						s.serving, s.polls, s.servedPos = false, 9, uint32(len(s.running))
+						copy(s.fakeOTA.received, s.running)
+						s.fakeOTA.committed = s.servedPos
+					}
+				}
+			}
+			var out bytes.Buffer
+			err := runNative(args, &out, func(string) (otaPort, error) { return port, nil }, s.clock, preparationConfig{Signer: prep.sign})
+			log := out.String()
+			if len(s.dataOffsets) != 0 || s.direct != 0 {
+				t.Fatal("controller blocks, direct frames", len(s.dataOffsets), s.direct)
+			}
+			if want == "" {
+				if err != nil || !bytes.Equal(s.received, s.image) || !strings.Contains(log, "post_install_verified") {
+					t.Fatal(err, log)
+				}
+				if strings.Contains(log, "serve_follow_fast") || s.serveBody[64] < 5 {
+					t.Fatal("the controller cannot follow on the transfer profile here", s.serveBody[64])
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatal(err, log)
+			}
+			if mode == "pause" && !s.stopped || mode == "restart" && !s.restarted {
+				t.Fatal("the serving station did not get the order")
+			}
+			if (mode == "deaf" || mode == "old-controller") && bytes.Contains(s.ops, []byte{opPrepare}) {
+				t.Fatal("the target must be left untouched")
+			}
+			if s.pending || s.fakeOTA.running != 0x10000 {
+				t.Fatal("no activation after an interrupted serve")
 			}
 		})
 	}

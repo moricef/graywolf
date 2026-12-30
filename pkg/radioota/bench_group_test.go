@@ -72,7 +72,7 @@ func TestBenchGroupCampaign(t *testing.T) {
 		must(err)
 	}
 	started := time.Now()
-	_, err = s.StartCampaign("", "", true)
+	_, err = s.StartCampaign("", "", true, false)
 	must(err)
 	for time.Since(started) < 75*time.Minute {
 		time.Sleep(time.Second)

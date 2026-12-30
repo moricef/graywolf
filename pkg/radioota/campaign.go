@@ -51,6 +51,8 @@ type CampaignStep struct {
 	Error           string     `json:"error,omitempty"`
 	Started         *time.Time `json:"started,omitempty"`
 	Finished        *time.Time `json:"finished,omitempty"`
+	// ServedBy: the relay updated before it, chosen to send the image.
+	ServedBy string `json:"served_by,omitempty"`
 }
 
 type Campaign struct {
@@ -63,10 +65,13 @@ type Campaign struct {
 	To   string `json:"to,omitempty"`
 	// Broadcast sends an image once to the stations that take the same one,
 	// before their individual updates.
-	Broadcast bool           `json:"broadcast,omitempty"`
-	Group     *CampaignGroup `json:"group,omitempty"`
-	Created   time.Time      `json:"created"`
-	Steps     []CampaignStep `json:"steps"`
+	Broadcast bool `json:"broadcast,omitempty"`
+	// Cascade updates the relays before the stations behind them; each target
+	// then gets its image from the relay next to it, when it holds the same one.
+	Cascade bool           `json:"cascade,omitempty"`
+	Group   *CampaignGroup `json:"group,omitempty"`
+	Created time.Time      `json:"created"`
+	Steps   []CampaignStep `json:"steps"`
 }
 
 // Launcher starts one update with the stored credentials of its target.
@@ -196,7 +201,7 @@ func validHour(v string) bool {
 }
 
 // StartCampaign starts or resumes. A failed step is tried again.
-func (s *Service) StartCampaign(from, to string, broadcast bool) (*Campaign, error) {
+func (s *Service) StartCampaign(from, to string, broadcast, cascade bool) (*Campaign, error) {
 	if (from != "" || to != "") && (!validHour(from) || !validHour(to) || from == to) {
 		return nil, errors.New("enter two different times as HH:MM, or leave both empty")
 	}
@@ -216,7 +221,7 @@ func (s *Service) StartCampaign(from, to string, broadcast bool) (*Campaign, err
 	for i := range c.Steps {
 		if c.Steps[i].State == StepFailed {
 			c.Steps[i].State, c.Steps[i].Error, c.Steps[i].JobID = StepPending, "", ""
-			c.Steps[i].Started, c.Steps[i].Finished = nil, nil
+			c.Steps[i].Started, c.Steps[i].Finished, c.Steps[i].ServedBy = nil, nil, ""
 		}
 		left = left || c.Steps[i].State == StepPending
 	}
@@ -225,6 +230,9 @@ func (s *Service) StartCampaign(from, to string, broadcast bool) (*Campaign, err
 	}
 	c.State, c.Error, c.From, c.To = CampaignRunning, "", from, to
 	c.Broadcast, c.Group, s.groupTried = broadcast, nil, map[string]bool{}
+	if c.Cascade = cascade; cascade {
+		s.orderCascade(c)
+	}
 	if err := s.saveCampaign(); err != nil {
 		c.State = CampaignPaused
 		return nil, err
@@ -332,16 +340,30 @@ func (s *Service) runCampaign() {
 			continue
 		}
 		step, launch, image := c.Steps[index], s.launcher, s.campaignImage(c.Steps[index].SHA256)
+		served := ""
+		if c.Cascade {
+			served = s.cascadeServer(c, step)
+		}
 		s.mu.Unlock()
 
-		job, err := s.launchStep(step, launch, image)
+		var job *Job
+		err := errNotServed
+		if served != "" {
+			byRelay := step
+			byRelay.Options.ServeFrom = served
+			job, err = s.launchStep(byRelay, launch, image)
+		}
+		if err != nil && !errors.Is(err, ErrBusy) { // refused before any transmission
+			served = ""
+			job, err = s.launchStep(step, launch, image)
+		}
 		if errors.Is(err, ErrBusy) { // a manual update started in between
 			time.Sleep(campaignPoll)
 			continue
 		}
 		started := time.Now().UTC()
 		s.updateStep(index, func(x *CampaignStep) {
-			x.Started = &started
+			x.Started, x.ServedBy = &started, served
 			if err == nil {
 				x.State, x.JobID = StepRunning, job.ID
 			}

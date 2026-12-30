@@ -4313,6 +4313,11 @@ export interface components {
              *     before their individual updates.
              */
             broadcast?: boolean;
+            /**
+             * @description Cascade updates the relays before the stations behind them; each target
+             *     then gets its image from the relay next to it, when it holds the same one.
+             */
+            cascade?: boolean;
             created?: string;
             error?: string;
             /**
@@ -4345,6 +4350,8 @@ export interface components {
             finished?: string;
             job_id?: string;
             options?: components["schemas"]["radioota.Options"];
+            /** @description ServedBy: the relay updated before it, chosen to send the image. */
+            served_by?: string;
             sha256?: string;
             started?: string;
             state?: string;
@@ -4379,6 +4386,8 @@ export interface components {
             board_id?: number;
             can_pause?: boolean;
             chain?: components["schemas"]["radioota.Hop"][];
+            /** @description CompressedSize: the image went as compressed pages of this total size. */
+            compressed_size?: number;
             controller_service_restored?: boolean;
             delta_base_sha256?: string;
             depot?: components["schemas"]["radioota.DepotInventory"];
@@ -4434,6 +4443,8 @@ export interface components {
             tx_sf?: number;
         };
         "radioota.Options": {
+            /** @description AllowOlder accepts an image older than the one the station runs. */
+            allow_older?: boolean;
             /**
              * @description DeltaBase sends the patch already created by CreateDelta from the image
              *     with this SHA-256, instead of the complete image. DeltaSlot is the depot
@@ -11550,6 +11561,8 @@ export interface operations {
                 to?: string;
                 /** @description Send an image once to the stations that take the same one */
                 broadcast?: boolean;
+                /** @description Update relays first; each one then sends the image to the stations behind it */
+                cascade?: boolean;
             };
             header?: never;
             path?: never;
@@ -11880,6 +11893,8 @@ export interface operations {
                 expected_version: string;
                 /** @description Explicitly discard the old inactive candidate and its resume point */
                 replace_existing?: boolean;
+                /** @description Accept a firmware version older than the one the station runs */
+                allow_older?: boolean;
                 /** @description Require target Wi-Fi off and no active IP interface */
                 require_offline?: boolean;
                 /** @description Validation only: withhold confirmation, observe rollback, reactivate and confirm */

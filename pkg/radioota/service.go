@@ -208,6 +208,8 @@ type Options struct {
 	// slot that holds it on 8 MB boards (1 or 2); 4 MB boards have one patch area.
 	DeltaBase string `json:"delta_base,omitempty"`
 	DeltaSlot int    `json:"delta_slot,omitempty"`
+	// AllowOlder accepts an image older than the one the station runs.
+	AllowOlder bool `json:"allow_older,omitempty"`
 }
 
 func (o Options) Validate() error {
@@ -246,6 +248,8 @@ type Job struct {
 	DeltaBaseSHA256 string `json:"delta_base_sha256,omitempty"`
 	// PatchSize: a patch was sent instead of the complete image.
 	PatchSize int `json:"patch_size,omitempty"`
+	// CompressedSize: the image went as compressed pages of this total size.
+	CompressedSize int `json:"compressed_size,omitempty"`
 	// SignedKeyID names the operator key of the manifest sent (0: unsigned).
 	// ManifestAccepted: the station verified it. ManifestUnsupported: its
 	// firmware predates signed manifests and received the image unsigned.
@@ -649,9 +653,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 			return nil, errors.New("serving station address must have at most 8 characters")
 		}
 		// Out of this controller's range, the serving station also relays the
-		// signed orders. It must then be the only relay, next to the target.
-		if cfg.Via != "" && (cfg.Via != serveAddress || len(cfg.Chain) > 0) {
-			return nil, fmt.Errorf("the serving station must be the only relay to the target: set the relay to %s alone, or clear Served by", serveAddress)
+		// signed orders. It must then be the relay next to the target.
+		if last, _ := cfg.lastRelay(); last != "" && last != serveAddress {
+			return nil, fmt.Errorf("the serving station must be the relay next to the target: make %s the last relay, or clear Served by", serveAddress)
 		}
 		if cfg.Via != "" && cfg.TargetNormal != nil && *cfg.TargetNormal != cfg.Normal {
 			return nil, errors.New("a serving station can relay only to a target on the same service profile")
@@ -709,6 +713,9 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	}
 	if opts.RequireOffline {
 		args = append(args, "--require-offline")
+	}
+	if opts.AllowOlder {
+		args = append(args, "--allow-older")
 	}
 	if opts.ExerciseConfirmTimeout {
 		args = append(args, "--exercise-confirm-timeout")
@@ -817,6 +824,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			Op        int             `json:"op"`
 			Status    int             `json:"status"`
 			Written   int             `json:"written"`
+			Container int             `json:"container_bytes"`
 			Reply     *BootProof      `json:"reply"`
 			Depot     *DepotInventory `json:"depot"`
 			Recipient string          `json:"recipient"`
@@ -874,13 +882,18 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 
 		case "engine_failed":
 			// Serving errors name the station and the cause; show them as is.
-			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "delta base") || deltaRefusal(first) || strings.HasPrefix(first, "serving station") ||
+			if first, _, _ := strings.Cut(event.Error, "\n"); strings.HasPrefix(first, "delta base") || strings.HasPrefix(first, "the station already runs") || deltaRefusal(first) || strings.HasPrefix(first, "serving station") ||
 				strings.HasPrefix(first, "target refused the serv") || strings.HasPrefix(first, "neither the target") {
 				j.Error = first + "."
 			} else if text := manifestRefusal(first); text != "" {
 				// Signed-manifest refusals name their cause: show it.
 				j.Error = text
 			}
+		case "compression_refused":
+			j.Error = "" // the plain image follows
+		case "compressed":
+			// Progress counts the bytes sent over the air.
+			j.CompressedSize, j.Total = event.Container, event.Container
 		case "manifest_accepted":
 			j.ManifestAccepted = true
 		case "manifest_unsupported":

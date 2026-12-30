@@ -59,7 +59,7 @@ export function otaPhase(job) {
 
 export function otaStartPath(base, options, delta = null) {
   const query = new URLSearchParams({expected_version: options.expected_version.trim()});
-  for (const name of ['replace_existing', 'require_offline', 'exercise_confirm_timeout', 'unsigned']) {
+  for (const name of ['replace_existing', 'require_offline', 'exercise_confirm_timeout', 'unsigned', 'allow_older']) {
     if (options[name]) query.set(name, 'true');
   }
   const server = (options.serve_from || '').trim().toUpperCase();
@@ -88,7 +88,8 @@ export function campaignGroupText(group) {
   return `${state}${group.state === 'failed' ? ':' : ''} ${stations}${group.error ? `. ${group.error}` : ''}`;
 }
 export function campaignStepText(step) {
-  const how = [step.options?.delta_base ? 'patch' : 'complete image', step.options?.serve_from ? `sent by ${step.options.serve_from}` : '',
+  const server = step.served_by || step.options?.serve_from;
+  const how = [step.options?.delta_base ? 'patch' : 'complete image', server ? `sent by ${server}` : '',
     step.options?.depot_slot ? `kept in depot slot ${step.options.depot_slot}` : ''].filter(Boolean).join(', ');
   const state = {pending:'waiting', running:'updating', succeeded:'done', failed:'failed'}[step.state] || step.state;
   return `${step.target}: ${step.expected_version} (${how}), ${state}${step.error ? `: ${step.error}` : ''}`;

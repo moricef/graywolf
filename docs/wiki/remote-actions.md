@@ -295,11 +295,35 @@ firmware suppresses ordinary APRS forwarding while its OTA session is active. Th
 never the remote target. TCP TNC2 does not carry firmware blocks.
 
 **Served by** also works when the controller does not hear the target: the
-serving station is then the only relay of the route (`cfg.Via`, empty chain).
+serving station is then the last relay of the route (`Settings.lastRelay`).
 `serveImage` probes it with GET_STATUS at offset 0x53525602 before touching the
 target, and does not send it PREPARE_FAST, since it follows the profile change
 it relays. `followServing` reads the offsets of its untagged queries as
 progress; only the target's signed WINDOW_FINISH reply permits activation.
+
+Behind other relays (`len(e.chain) > 0`), its orders and reports take the route
+too: `followChain` replaces `followServing`. The controller stays on the normal
+profile, never sends on the transfer profile once the serving starts, and needs
+`BRIDGE WATCH ROUTE?` support. The 65th byte of SERVE is then the number of
+seconds (5-45, `orderWindow`) the station listens for a pause or restart order
+after one report in four. After 150 s of silence Graywolf asks for its status;
+after ten minutes it gives up and the operator resumes.
+
+**Cascade campaigns** (`campaign_cascade.go`): pending steps are sorted by the
+number of relays, and a step gets `ServeFrom` = last relay when that relay holds
+the same SHA-256, from this campaign or from its last successful job. A refusal
+before any transmission falls back to the relayed transfer.
+
+**Compressed pages** (`compressed_pages.go`): the engine first offers coding 1
+(47-byte WINDOW_START). FORMAT or BUSY makes it start again with the plain
+image, for older firmware or an interrupted plain transfer. Offsets, progress
+and WINDOW_ACTIVATE count container bytes. Never used for depot slots, group
+transfers, patches or served images.
+
+**Older versions** (`version_order.go`): refused after the authenticated HELLO
+unless `allow_older` is set. The manifest then goes with offset 1; firmware
+that predates the check answers FORMAT and gets it again with offset 0. Both
+repositories test the rule with the same `version_order.txt`.
 
 For all **Served by** updates, `pkg/radioota/serve_reports.go` handles
 authenticated progress on the normal profile. A server signals support in

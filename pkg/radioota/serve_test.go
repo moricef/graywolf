@@ -48,6 +48,10 @@ type servePort struct {
 	listening bool // the serving station is in its listening window
 	pages     int
 	direct    int // frames sent to an out-of-range target
+	// chained: the serving station is behind another relay, which brings its
+	// frames on the normal profile and takes orders back.
+	chained, watchRoute bool
+	reportAt            time.Time
 }
 
 func (s *servePort) Read(b []byte) (int, error) {
@@ -61,6 +65,9 @@ func (s *servePort) Read(b []byte) (int, error) {
 	}
 	if s.serving && s.rx.Len() == 0 && s.watching {
 		if (s.reportMode == "lost" && s.pages == 0) || (s.reportMode == "gap" && s.reportSeq == 1 && s.pages == 0) {
+			if s.reportMode == "gap" && s.chained && s.clock.at.Sub(s.reportAt) > 400*time.Second {
+				s.pages = 1 // heard again
+			}
 			return s.fakeOTA.Read(b)
 		}
 		s.clock.Sleep(62 * time.Second)
@@ -80,10 +87,14 @@ func (s *servePort) Read(b []byte) (int, error) {
 			s.fakeOTA.committed = s.servedPos
 			s.reportSeq++ // the first terminal report was lost
 		}
+		s.listening, s.reportAt = s.reportSeq%4 == 0, s.clock.at
 		if s.reportSeq != 2 {
 			s.reply(opServeStatus, 0, s.reportSeq, reportBody(state, failure, s.servedPos, uint32(len(s.running)), 3))
 		}
 		return s.fakeOTA.Read(b)
+	}
+	if s.chained && !s.watching {
+		return s.fakeOTA.Read(b) // nothing of the served pages is heard here
 	}
 	if s.serving && s.rx.Len() == 0 && s.relay != "" {
 		s.relayedPage()
@@ -164,6 +175,10 @@ func (s *servePort) reply(op, status byte, offset uint32, body []byte) {
 	raw = append(raw, identity(s.source)...)
 	raw = append(raw, payload...)
 	raw = append(raw, independentTag(s.key, "LORA-APRS-OTA2", raw)...)
+	if s.chained {
+		raw = append(append([]byte{0x3c, 0xff, 0x7d, 1, 3}, identity(s.relay)...), raw...)
+		raw = append(raw, independentTag(s.routeKey, "LORA-APRS-OTA-HOP1", raw)...)
+	}
 	fmt.Fprintf(&s.rx, "RX %x\n", raw)
 }
 
@@ -172,6 +187,12 @@ func (s *servePort) Write(b []byte) (int, error) {
 	if line == "BRIDGE WATCH?" {
 		if s.watchBridge {
 			s.rx.WriteString("BRIDGE WATCH AVAILABLE\n")
+		}
+		return len(b), nil
+	}
+	if line == "BRIDGE WATCH ROUTE?" {
+		if s.watchRoute {
+			s.rx.WriteString("BRIDGE WATCH ROUTE AVAILABLE\n")
 		}
 		return len(b), nil
 	}
@@ -228,6 +249,16 @@ func (s *servePort) Write(b []byte) (int, error) {
 		return len(b), nil
 	}
 	op, offset, body := raw[4], binary.BigEndian.Uint32(raw[13:17]), raw[35:len(raw)-16]
+	if s.fail == "deaf" {
+		return len(b), nil // a relay on the way does not pass its orders on
+	}
+	if s.chained && s.serving {
+		// It hears the normal profile only just after some of its reports.
+		window := time.Duration(s.serveBody[64]) * time.Second
+		if s.fast || !s.listening || s.clock.at.Sub(s.reportAt) > window {
+			return len(b), nil
+		}
+	}
 	s.serverOps = append(s.serverOps, op)
 	if op == opHello {
 		if offset <= s.counter {
@@ -247,7 +278,7 @@ func (s *servePort) Write(b []byte) (int, error) {
 	case opServe:
 		s.serveBody = append([]byte{}, body...)
 		size := binary.BigEndian.Uint32(body[16:20])
-		validLength := len(body) == 64 || (s.capable && len(body) == 65 && body[64] == 1)
+		validLength := len(body) == 64 || (s.capable && len(body) == 65 && (body[64] == 1) != s.chained && body[64] <= 45)
 		if !validLength || s.authorised != s.address || !bytes.Equal(body[:8], identity(s.target)) ||
 			!bytes.Equal(body[8:16], s.fakeOTA.nonce[:]) || int(size) != len(s.running) {
 			s.reply(op, 1, offset, nil)
@@ -386,8 +417,8 @@ func TestServedTransferFailures(t *testing.T) {
 	s := newServePort("")
 	s.relay = "F4MLV-11"
 	err := runNative(serveArgs(t, s), &bytes.Buffer{}, func(string) (otaPort, error) { return s, nil }, s.clock)
-	if err == nil || !strings.Contains(err.Error(), "only relay") {
-		t.Fatal("a serving station behind another relay must be refused", err)
+	if err == nil || !strings.Contains(err.Error(), "next to the target") {
+		t.Fatal("a serving station that is not the last relay must be refused", err)
 	}
 }
 

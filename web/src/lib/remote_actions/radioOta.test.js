@@ -236,6 +236,8 @@ test('a created patch is sent by its base, with its storage slot on 8 MB boards'
 test('a campaign step keeps the options of the update window', async () => {
   const {otaCampaignPath, campaignText, campaignStepText} = await import('./radioOta.js');
   assert.equal(otaCampaignPath('/radio-ota/A', {expected_version:'new', serve_from:'flgstf'}), '/radio-ota/A/campaign?expected_version=new&serve_from=FLGSTF');
+  assert.equal(otaCampaignPath('/radio-ota/A', {expected_version:'old', allow_older:true}), '/radio-ota/A/campaign?expected_version=old&allow_older=true');
+  assert.match(campaignStepText({target:'C', expected_version:'new', state:'running', served_by:'B', options:{}}), /sent by B/);
   const steps = [{target:'A', expected_version:'new', state:'succeeded', options:{delta_base:'ab'}}, {target:'B', expected_version:'new', state:'failed', error:'no reply', options:{serve_from:'A'}}];
   assert.equal(campaignText({state:'stopped', steps}), 'stopped, 1 of 2 updated');
   assert.equal(campaignStepText(steps[0]), 'A: new (patch), done');
