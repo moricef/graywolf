@@ -1402,6 +1402,7 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	binary.BigEndian.PutUint32(manifest[36:], e.boardID)
 	// Both stations switch before the manifest: a target with an open
 	// manifest refuses a profile change, as in the controller's own transfer.
+	idle := e.clock.Now()
 	if _, err := server.hello(3); err != nil {
 		if chained && errors.Is(err, errRadioTimeout) {
 			return radioReply{}, fmt.Errorf("serving station %s does not answer through the other relays: each of them needs firmware OTA2.14 or later", e.serveFrom)
@@ -1420,6 +1421,13 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		}
 	} else if _, err := server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 3); err != nil {
 		return radioReply{}, fmt.Errorf("serving station transfer profile: %w", err)
+	}
+	if e.clock.Now().Sub(idle)+e.normalTimeout > 50*time.Second {
+		// The target closes its session after 60 s without an order, and the
+		// exchange with the serving station took much of that time.
+		if _, err := e.hello(3); err != nil {
+			return radioReply{}, err
+		}
 	}
 	if err := e.enterFast(); err != nil {
 		return radioReply{}, err

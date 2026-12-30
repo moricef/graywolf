@@ -126,6 +126,7 @@ type chainPort struct {
 	*servePort
 	prep    *preparedPort
 	expires bool // the target closes its session before WINDOW_FINISH
+	heard   time.Time
 }
 
 func (c *chainPort) Write(b []byte) (int, error) {
@@ -136,6 +137,19 @@ func (c *chainPort) Write(b []byte) (int, error) {
 		if raw, err := hex.DecodeString(strings.TrimSpace(string(b[3:]))); err == nil && raw[17] == opWindowFinish {
 			c.expires, c.sessionClosed = false, true
 		}
+	}
+	if raw, err := hex.DecodeString(strings.TrimSpace(strings.TrimPrefix(string(b), "TX "))); err == nil && len(raw) > 48 && !c.fast && !c.serving {
+		// Two relays at SF12: 13 s each way. A session idle for 60 s is closed.
+		c.clock.Sleep(13 * time.Second)
+		if bytes.Equal(raw[40:48], identity(c.target)) {
+			if raw[17] != opHello && c.clock.at.Sub(c.heard) > time.Minute {
+				c.sessionClosed = true
+			}
+			c.heard = c.clock.at
+		}
+		n, err := c.servePort.Write(b)
+		c.clock.Sleep(13 * time.Second)
+		return n, err
 	}
 	return c.servePort.Write(b)
 }
