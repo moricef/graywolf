@@ -1243,6 +1243,24 @@ func TestStreamMessageEvents_SendsEvents(t *testing.T) {
 	}
 }
 
+func TestCloseStreamsEndsAnOpenEventStream(t *testing.T) {
+	srv, mux, _ := newMessagesTestServer(t, &fakeMessagesSvc{hub: messages.NewEventHub(4)})
+	rw := newFlushRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mux.ServeHTTP(rw, httptest.NewRequest(http.MethodGet, "/api/messages/events", nil))
+	}()
+	waitForBytes(t, rw, ": connected", 2*time.Second)
+	srv.CloseStreams()
+	srv.CloseStreams() // harmless twice
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the stream would hold the shutdown")
+	}
+}
+
 // flushRecorder is a tiny httptest.ResponseRecorder analog that supports
 // http.Flusher. ResponseRecorder implements Flusher since Go 1.21; kept
 // this abstraction so the wait helper has a safe concurrent read surface.

@@ -1765,6 +1765,7 @@ func (a *App) wireHTTP(ctx context.Context) error {
 		Handler:           wrapWithBearerIfSet(a.cfg, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+	a.httpSrv.RegisterOnShutdown(a.apiSrv.CloseStreams)
 	return nil
 }
 

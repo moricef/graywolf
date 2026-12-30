@@ -152,6 +152,11 @@ type Server struct {
 	// restartFn triggers a clean in-process stop + restart (e.g. after
 	// POST /api/storage/restore stages new SQLite database files).
 	restartFn func()
+
+	// streamsDone is closed when the HTTP server shuts down: an open event
+	// stream would otherwise use up the whole shutdown timeout.
+	streamsDone chan struct{}
+	streamsOnce sync.Once
 }
 
 // ActionsService is the narrow surface the webapi handlers consume
@@ -269,6 +274,7 @@ func NewServer(cfg Config) (*Server, error) {
 		version:            cfg.Version,
 		commit:             cfg.Commit,
 		updatesReloadCh:    make(chan struct{}, 1),
+		streamsDone:        make(chan struct{}),
 		mapsAuth:           mapsClient,
 		mapsCache:          cfg.MapsCache,
 		catalog:            cfg.Catalog,
@@ -487,6 +493,10 @@ func (s *Server) SetIgateStatusFn(fn func() *igate.Status) { s.igateStatusFn = f
 // GET /api/updates/status returns a synthesized "pending" response
 // rather than panicking.
 func (s *Server) SetUpdatesChecker(c *updatescheck.Checker) { s.updatesChecker = c }
+
+// CloseStreams ends the open event streams. Register it with
+// http.Server.RegisterOnShutdown.
+func (s *Server) CloseStreams() { s.streamsOnce.Do(func() { close(s.streamsDone) }) }
 
 // SetRestartFn installs the callback used by POST /api/storage/restore to
 // trigger a clean in-process restart after staging replacement databases.
