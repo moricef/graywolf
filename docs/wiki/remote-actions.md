@@ -494,6 +494,15 @@ Before binary HELLO, the engine reads `OTA=?`, requires NORMAL/ARMED=0,
 reads `OTA=ROUTE?`, changes RELAY/VIA or direct OFF only if needed, and reads
 back the role. These persistent role changes are explicitly announced before
 launch and recorded in `roles_changed`; they are not silently rolled back.
+`relay_roles.go` keeps the relay roles set by this Graywolf in
+`radio-ota/relay-roles.json`, written before each `OTA=RELAY` command. When the
+route of a target changes, the preparation first reads `OTA=ROUTE?` from every
+relay its route no longer names, through the path that was used to configure it,
+and sends `OTA=ROUTE,OFF` only if that relay still serves this controller and
+target. A relay that does not answer or refuses is listed in `relays_kept`, does
+not stop the update, and is asked again at the next preparation; those switched
+off are in `relays_cleared`. The list is not part of a backup. When it does not
+exist, it starts from the last prepared route of each station.
 Application text replies are source/addressee checked but **not authenticated**.
 APRS ACKs and replies for other command categories are ignored; buffered older
 replies are cleared. Retries are bounded at three and reserve fresh counters.

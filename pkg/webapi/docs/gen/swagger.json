@@ -14085,6 +14085,19 @@
                 "relay_service_restored": {
                     "type": "boolean"
                 },
+                "relays_cleared": {
+                    "description": "RelaysCleared: relays of the previous route switched off by this one.\nRelaysKept: those that did not confirm it and may still repeat orders.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "relays_kept": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "roles_changed": {
                     "type": "array",
                     "items": {

@@ -189,7 +189,7 @@ func (s *Service) prepareGroup(source string, steps []CampaignStep, image []byte
 		bridgePort = cfg.Bridge
 		names = append(names, step.Target, signed)
 		g.members = append(g.members, &groupMember{name: step.Target, discard: step.Options.ReplaceExisting, engine: &nativeEngine{
-			preparation: preparationConfig{Signer: s.signer, Recipient: step.Target}, prepareRouting: s.signer != nil,
+			preparation: preparationConfig{Signer: s.signer, Recipient: step.Target, roles: s.relayRoles}, prepareRouting: s.signer != nil,
 			clock: clock, key: raw, source: source, target: signed, normal: cfg.Normal, transfer: cfg.Transfer, savedNormal: cfg.Normal,
 			counterFile: counter, pauseFile: pause, event: emit, boardID: board.ID, depotSlot: step.Options.DepotSlot - 1, signedManifest: manifest}})
 	}

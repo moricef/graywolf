@@ -265,40 +265,44 @@ type Job struct {
 	RouteProof                *BootProof      `json:"route_proof,omitempty"`
 	Depot                     *DepotInventory `json:"depot,omitempty"`
 	RolesChanged              []string        `json:"roles_changed,omitempty"`
-	Relay                     string          `json:"relay,omitempty"`
-	ServeFrom                 string          `json:"serve_from,omitempty"`
-	RelayRecipient            string          `json:"relay_recipient,omitempty"`
-	Chain                     []Hop           `json:"chain,omitempty"`
-	RouteAuthenticated        bool            `json:"route_authenticated"`
-	SessionReleased           bool            `json:"session_released"`
-	PreflightVerified         bool            `json:"preflight_verified"`
-	Engine                    string          `json:"engine"`
-	BoardID                   uint32          `json:"board_id"`
-	TargetBoard               string          `json:"target_board"`
-	Source                    string          `json:"source"`
-	SignedTarget              string          `json:"signed_target"`
-	ExpectedVersion           string          `json:"expected_version"`
-	BlockSize                 int             `json:"block_size"`
-	Options                   Options         `json:"options"`
-	PostInstallVerified       bool            `json:"post_install_verified"`
-	Final                     *BootProof      `json:"final,omitempty"`
-	ID                        string          `json:"id"`
-	Target                    string          `json:"target"`
-	State                     string          `json:"state"`
-	Phase                     string          `json:"phase"`
-	Written                   int             `json:"written"`
-	Total                     int             `json:"total"`
-	SHA256                    string          `json:"sha256"`
-	Error                     string          `json:"error,omitempty"`
-	CanPause                  bool            `json:"can_pause"`
-	Started                   time.Time       `json:"started"`
-	dir                       string
-	confirmed                 bool
-	depotStored               bool
-	bootProof                 *BootProof
-	rollbackObserved          bool
-	offlineBefore             bool
-	offlineAfter              bool
+	// RelaysCleared: relays of the previous route switched off by this one.
+	// RelaysKept: those that did not confirm it and may still repeat orders.
+	RelaysCleared       []string   `json:"relays_cleared,omitempty"`
+	RelaysKept          []string   `json:"relays_kept,omitempty"`
+	Relay               string     `json:"relay,omitempty"`
+	ServeFrom           string     `json:"serve_from,omitempty"`
+	RelayRecipient      string     `json:"relay_recipient,omitempty"`
+	Chain               []Hop      `json:"chain,omitempty"`
+	RouteAuthenticated  bool       `json:"route_authenticated"`
+	SessionReleased     bool       `json:"session_released"`
+	PreflightVerified   bool       `json:"preflight_verified"`
+	Engine              string     `json:"engine"`
+	BoardID             uint32     `json:"board_id"`
+	TargetBoard         string     `json:"target_board"`
+	Source              string     `json:"source"`
+	SignedTarget        string     `json:"signed_target"`
+	ExpectedVersion     string     `json:"expected_version"`
+	BlockSize           int        `json:"block_size"`
+	Options             Options    `json:"options"`
+	PostInstallVerified bool       `json:"post_install_verified"`
+	Final               *BootProof `json:"final,omitempty"`
+	ID                  string     `json:"id"`
+	Target              string     `json:"target"`
+	State               string     `json:"state"`
+	Phase               string     `json:"phase"`
+	Written             int        `json:"written"`
+	Total               int        `json:"total"`
+	SHA256              string     `json:"sha256"`
+	Error               string     `json:"error,omitempty"`
+	CanPause            bool       `json:"can_pause"`
+	Started             time.Time  `json:"started"`
+	dir                 string
+	confirmed           bool
+	depotStored         bool
+	bootProof           *BootProof
+	rollbackObserved    bool
+	offlineBefore       bool
+	offlineAfter        bool
 }
 type Service struct {
 	mu         sync.Mutex
@@ -306,6 +310,7 @@ type Service struct {
 	root       string
 	runner     Runner
 	signer     CommandSigner
+	relayRoles *relayRoles
 	controlKey func(string, string) (string, error)
 	stationKey func(string) (string, string, error)
 	jobs       map[string]*Job
@@ -360,6 +365,7 @@ func New(root string, runner Runner) *Service {
 			s.jobs[j.Target] = &copy
 		}
 	}
+	s.relayRoles = openRelayRoles(root, s.jobs)
 	s.loadCampaign()
 	return s
 }
@@ -503,6 +509,8 @@ func (s *Service) Status(target string) *Job {
 	if j := s.jobs[target]; j != nil {
 		copy := *j
 		copy.RolesChanged = append([]string{}, j.RolesChanged...)
+		copy.RelaysCleared = append([]string{}, j.RelaysCleared...)
+		copy.RelaysKept = append([]string{}, j.RelaysKept...)
 		return &copy
 	}
 	return nil
@@ -604,7 +612,7 @@ func (s *Service) Start(target, source, signedTarget, secret string, image []byt
 	if runner == nil {
 		signer := s.signer
 		runner = func(args []string, out io.Writer) error {
-			return runNative(args, out, openOTAPort, wallClock{}, preparationConfig{Signer: signer, SharedRelayRF: opts.SharedRelayRF, delta: delta})
+			return runNative(args, out, openOTAPort, wallClock{}, preparationConfig{Signer: signer, SharedRelayRF: opts.SharedRelayRF, delta: delta, roles: s.relayRoles})
 		}
 	}
 	idBytes := make([]byte, 16)
@@ -849,6 +857,10 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			j.Error = event.Message
 		case "route_role_configured":
 			j.RolesChanged = append(j.RolesChanged, event.Recipient)
+		case "unused_relay_cleared":
+			j.RelaysCleared = append(j.RelaysCleared, event.Recipient)
+		case "unused_relay_kept":
+			j.RelaysKept = append(j.RelaysKept, event.Recipient)
 		case "route_preparation_starting":
 			j.Phase = "preparing_route"
 		case "route_roles_observed":
@@ -951,7 +963,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 		case "repair_page":
 			j.Phase = "repairing"
 		}
-		if oldPhase != j.Phase || event.Event == "page_committed" || event.Event == "serve_progress" || event.Event == "serve_follow_fast" || event.Event == "serve_watching" || strings.HasPrefix(event.Event, "preflight_") || strings.HasPrefix(event.Event, "route_") {
+		if oldPhase != j.Phase || event.Event == "page_committed" || event.Event == "serve_progress" || event.Event == "serve_follow_fast" || event.Event == "serve_watching" || strings.HasPrefix(event.Event, "preflight_") || strings.HasPrefix(event.Event, "route_") || strings.HasPrefix(event.Event, "unused_relay_") {
 			_ = s.persist(j)
 		}
 		s.mu.Unlock()

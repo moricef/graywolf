@@ -499,3 +499,124 @@ func TestCandidateConfirmedAfterLostHellos(t *testing.T) {
 		}
 	}
 }
+
+// A station keeps its relay role in flash. When the route of a target changes,
+// the relays it no longer uses are switched off, each through the path that
+// configured it, and never when they have been given another role since.
+func TestRouteChangeClearsUnusedRelays(t *testing.T) {
+	roles := openRelayRoles(t.TempDir(), nil)
+	prepare := func(p *preparedPort, extra ...string) string {
+		t.Helper()
+		p.closed = false
+		p.lastActivity = p.clock.Now().Add(-time.Hour)
+		var log bytes.Buffer
+		err := runNative(append(p.args(t, true), extra...), &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign, roles: roles})
+		if err != nil {
+			t.Fatalf("%v\n%s", err, log.String())
+		}
+		return log.String()
+	}
+	station := func(relay, rf string, others map[string]string, held map[string]string) *preparedPort {
+		p := preparedFake(0x54474732, relay)
+		p.rfRelay, p.chainRF, p.paths = rf, others, map[string]string{}
+		for name, role := range held {
+			p.roles[name] = role
+		}
+		return p
+	}
+	recorded := func(p *preparedPort) (names []string) {
+		t.Helper()
+		all, err := roles.unused(p.source, p.target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range all {
+			names = append(names, r.Recipient)
+		}
+		return
+	}
+
+	// Two relays, then only the second one.
+	first := station("F4MLV-10", "RELAYX", map[string]string{"RELAYY": "F4MLV-11"}, nil)
+	prepare(first, "--chain", "F4MLV-11:RELAYY")
+	if got := recorded(first); len(got) != 2 {
+		t.Fatalf("recorded %v", got)
+	}
+	second := station("F4MLV-11", "RELAYY", map[string]string{"RELAYX": "F4MLV-10"}, first.roles)
+	log := prepare(second)
+	if second.roles["RELAYX"] != "OTA ROUTE OFF KEY=1" || !strings.Contains(log, `"event":"unused_relay_cleared"`) {
+		t.Fatalf("%v\n%s", second.roles, log)
+	}
+	if want := fmt.Sprintf("OTA ROUTE RELAY %s>%s KEY=1", second.source, second.target); second.roles["RELAYY"] != want {
+		t.Fatalf("relay in use holds %q", second.roles["RELAYY"])
+	}
+	if got := recorded(second); len(got) != 1 || got[0] != "RELAYY" {
+		t.Fatalf("recorded %v", got)
+	}
+
+	// Same route again: nothing to clear.
+	second.commands = nil
+	prepare(second)
+	if strings.Contains(strings.Join(second.commands, " "), "RELAYX:") {
+		t.Fatalf("cleared relay asked again: %v", second.commands)
+	}
+
+	// The relay serves another target since: it is left alone and forgotten.
+	other := "OTA ROUTE RELAY F4MLV-2>OTHER KEY=1"
+	third := station("F4MLV-10", "RELAYX", map[string]string{"RELAYY": "F4MLV-11"}, map[string]string{"RELAYY": other})
+	prepare(third)
+	if third.roles["RELAYY"] != other || strings.Contains(strings.Join(third.commands, " "), "RELAYY:OTA=ROUTE,OFF") {
+		t.Fatalf("role of another route changed: %v", third.commands)
+	}
+	if got := recorded(third); len(got) != 1 || got[0] != "RELAYX" {
+		t.Fatalf("recorded %v", got)
+	}
+}
+
+// The second relay of an earlier chain is reached through the first one.
+func TestUnusedRelayKeepsItsPath(t *testing.T) {
+	roles := openRelayRoles(t.TempDir(), nil)
+	p := preparedFake(0x54474732, "F4MLV-10")
+	p.chainRF, p.paths = map[string]string{"RELAYY": "F4MLV-11"}, map[string]string{}
+	run := func(args []string) string {
+		t.Helper()
+		p.closed = false
+		var log bytes.Buffer
+		if err := runNative(args, &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign, roles: roles}); err != nil {
+			t.Fatalf("%v\n%s", err, log.String())
+		}
+		return log.String()
+	}
+	run(append(p.args(t, true), "--chain", "F4MLV-11:RELAYY"))
+	run(p.args(t, true))
+	if p.roles["RELAYY"] != "OTA ROUTE OFF KEY=1" || p.paths["RELAYY"] != p.source+">APGRWO,RELAYX,RFONLY" {
+		t.Fatalf("%q by %q", p.roles["RELAYY"], p.paths["RELAYY"])
+	}
+}
+
+// An unused relay that cannot be switched off (here, its control key is gone)
+// does not stop the update.
+// It stays on the list for the next preparation.
+func TestUnusedRelayNotClearedIsReported(t *testing.T) {
+	root := t.TempDir()
+	job := &Job{Source: "F4MLV-2", SignedTarget: "F4MLV-15", Relay: "F4MLV-12", RelayRecipient: "GONE", Options: Options{PrepareRoute: true}}
+	roles := openRelayRoles(root, map[string]*Job{"GENATX": job})
+	p := preparedFake(0x54474732, "F4MLV-10")
+	job.Source, job.SignedTarget = p.source, p.target
+	if err := os.Remove(roles.path); err != nil {
+		t.Fatal(err)
+	}
+	roles = openRelayRoles(root, map[string]*Job{"GENATX": job}) // no control key for GONE
+	var log bytes.Buffer
+	err := runNative(p.args(t, true), &log, func(string) (otaPort, error) { return p, nil }, p.clock, preparationConfig{Signer: p.sign, roles: roles})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	if !strings.Contains(log.String(), `"event":"unused_relay_kept"`) || !strings.Contains(log.String(), "preflight_verified") {
+		t.Fatal(log.String())
+	}
+	left, err := openRelayRoles(root, nil).unused(p.source, p.target, []hop{{"F4MLV-10", "RELAYX"}})
+	if err != nil || len(left) != 1 || left[0].Recipient != "GONE" || left[0].Signed != "F4MLV-12" {
+		t.Fatalf("%+v %v", left, err)
+	}
+}

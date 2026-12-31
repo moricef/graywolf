@@ -3103,6 +3103,17 @@ definitions:
         type: string
       relay_service_restored:
         type: boolean
+      relays_cleared:
+        description: |-
+          RelaysCleared: relays of the previous route switched off by this one.
+          RelaysKept: those that did not confirm it and may still repeat orders.
+        items:
+          type: string
+        type: array
+      relays_kept:
+        items:
+          type: string
+        type: array
       roles_changed:
         items:
           type: string

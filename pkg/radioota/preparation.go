@@ -18,6 +18,7 @@ type preparationConfig struct {
 	Signer                    CommandSigner
 	Recipient, RelayRecipient string
 	SharedRelayRF             string
+	roles                     *relayRoles
 }
 
 func controlReply(raw []byte, peer, controller string) (string, bool) {
@@ -230,6 +231,9 @@ func (e *nativeEngine) relayRole(n int) (command, expected string) {
 }
 func (e *nativeEngine) prepareRoute() error {
 	e.emit("route_preparation_starting", nil)
+	if err := e.clearUnusedRelays(); err != nil {
+		return err
+	}
 	chain := e.relays()
 	// Nearest relay first: each one is reached through the relays already
 	// checked, and is configured before the next one depends on it.
@@ -239,7 +243,17 @@ func (e *nativeEngine) prepareRoute() error {
 			return err
 		}
 		command, expected := e.relayRole(n)
+		record := relayRoleRecord{Controller: e.source, Target: e.target, Relay: r.Call, Recipient: r.RF, Signed: r.Call, Path: path}
+		if r.RF == e.preparation.SharedRelayRF {
+			record.Signed = e.target
+		}
+		if err := e.preparation.roles.requested(record); err != nil {
+			return err
+		}
 		if err := e.ensureRole(r.RF, r.Call, command, expected, path); err != nil {
+			return err
+		}
+		if err := e.preparation.roles.confirmed(record); err != nil {
 			return err
 		}
 		if err := e.checkFastProfile(r.RF, r.Call, path); err != nil {

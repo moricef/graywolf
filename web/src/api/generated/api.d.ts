@@ -4412,6 +4412,12 @@ export interface components {
             relay?: string;
             relay_recipient?: string;
             relay_service_restored?: boolean;
+            /**
+             * @description RelaysCleared: relays of the previous route switched off by this one.
+             *     RelaysKept: those that did not confirm it and may still repeat orders.
+             */
+            relays_cleared?: string[];
+            relays_kept?: string[];
             roles_changed?: string[];
             route_authenticated?: boolean;
             route_proof?: components["schemas"]["radioota.BootProof"];
