@@ -1552,6 +1552,10 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 // station's depot, or 0. Any failure only means that the image goes plain.
 func (e *nativeEngine) servedContainer(sha, board string) uint32 {
 	r, err := e.request(opDepotStatus, depotContainers, nil, 0, 4)
+	if errors.Is(err, errRadioTimeout) {
+		// Lost, or not passed on by a relay older than OTA2.16.
+		e.emit("serve_depot_unanswered", map[string]any{"server": e.target})
+	}
 	if err != nil || r.Depot == nil {
 		return 0
 	}

@@ -225,13 +225,14 @@ func TestServedBehindOtherRelays(t *testing.T) {
 // The serving station keeps the image compressed: it goes as such when the
 // target reads it, and decoded otherwise.
 func TestServedFromACompressedDepot(t *testing.T) {
-	for mode, compressed := range map[string]bool{"compressed": true, "old-target": false, "plain-depot": false, "other-image": false, "no-depot": false, "relays": true} {
+	for mode, compressed := range map[string]bool{"compressed": true, "old-target": false, "plain-depot": false, "other-image": false, "no-depot": false, "relays": true, "deaf-relay": false} {
 		t.Run(mode, func(t *testing.T) {
 			s := newServePort("")
 			s.image = mixedImage(60000)
 			var port otaPort = s
 			args := func() []string { return serveArgs(t, s) }
-			if mode == "relays" {
+			if mode == "relays" || mode == "deaf-relay" {
+				s.depotSilent = mode == "deaf-relay"
 				prep := preparedFake(0x54474732, "F4MLV-10")
 				prep.chainRF = map[string]string{"RELAYY": "F4MLV-11"}
 				prep.image = s.image
@@ -269,7 +270,7 @@ func TestServedFromACompressedDepot(t *testing.T) {
 			if !bytes.Equal(s.received, want) || int(binary.BigEndian.Uint32(s.serveBody[16:20])) != len(want) || s.activateOffset != uint32(len(want)) {
 				t.Fatal("served stream", len(s.received), len(want), s.activateOffset)
 			}
-			if strings.Contains(log, `"event":"compressed"`) != compressed || strings.Contains(log, "compression_refused") != (mode == "old-target") || !strings.Contains(log, "post_install_verified") {
+			if strings.Contains(log, `"event":"compressed"`) != compressed || strings.Contains(log, "compression_refused") != (mode == "old-target") || !strings.Contains(log, "post_install_verified") || strings.Contains(log, "serve_depot_unanswered") != (mode == "deaf-relay") {
 				t.Fatal(log)
 			}
 		})

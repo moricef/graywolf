@@ -4396,6 +4396,11 @@ export interface components {
             controller_service_restored?: boolean;
             delta_base_sha256?: string;
             depot?: components["schemas"]["radioota.DepotInventory"];
+            /**
+             * @description DepotUnanswered: the serving station did not list its depot, so the image
+             *     went uncompressed even if that station keeps it compressed.
+             */
+            depot_unanswered?: boolean;
             engine?: string;
             error?: string;
             expected_version?: string;

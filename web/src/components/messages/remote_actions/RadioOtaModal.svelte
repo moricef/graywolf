@@ -498,6 +498,7 @@
             <p>Target board: {otaBoard(job.target_board)?.label || 'not recorded'}</p>
             <p>{manifestText(job)}</p>
             {#if job.compressed_size}<p>Sent as compressed pages: {job.compressed_size} bytes</p>{/if}
+            {#if job.depot_unanswered}<p>Sent uncompressed: {job.serve_from} did not answer the request for its image depot. Every relay before it needs firmware OTA2.16 or later to pass this request on.</p>{/if}
             <p>Attempt: {job.options?.preflight_only ? 'route check only' : job.options?.exercise_confirm_timeout ? 'rollback validation' : 'normal'} · {job.block_size || 128}-byte blocks · expected {job.expected_version || 'not recorded'}</p>
             {#if job.roles_changed?.length}<p>Route roles saved on: {job.roles_changed.join(', ')}. These changes remain in the devices.</p>{/if}
             {#if job.relays_cleared?.length}<p>Relays of the previous route switched off: {job.relays_cleared.join(', ')}.</p>{/if}

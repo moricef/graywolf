@@ -250,6 +250,9 @@ type Job struct {
 	PatchSize int `json:"patch_size,omitempty"`
 	// CompressedSize: the image went as compressed pages of this total size.
 	CompressedSize int `json:"compressed_size,omitempty"`
+	// DepotUnanswered: the serving station did not list its depot, so the image
+	// went uncompressed even if that station keeps it compressed.
+	DepotUnanswered bool `json:"depot_unanswered,omitempty"`
 	// SignedKeyID names the operator key of the manifest sent (0: unsigned).
 	// ManifestAccepted: the station verified it. ManifestUnsupported: its
 	// firmware predates signed manifests and received the image unsigned.
@@ -906,6 +909,8 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 		case "compressed":
 			// Progress counts the bytes sent over the air.
 			j.CompressedSize, j.Total = event.Container, event.Container
+		case "serve_depot_unanswered":
+			j.DepotUnanswered = true
 		case "manifest_accepted":
 			j.ManifestAccepted = true
 		case "manifest_unsupported":

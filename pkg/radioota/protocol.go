@@ -177,6 +177,9 @@ func decodeReply(key []byte, source, target string, b []byte) (radioReply, error
 		}
 		r.Serve = &serveState{State: p[6], Failure: p[7], Position: binary.BigEndian.Uint32(p[8:12]), Total: binary.BigEndian.Uint32(p[12:16]), Repairs: binary.BigEndian.Uint32(p[16:20])}
 	case opDepotStatus:
+		if r.Status != 0 {
+			return r, nil // firmware without an image depot refuses it
+		}
 		const slots = 7 + 2*depotSlotBytes
 		if len(p) != slots && len(p) != slots+8 || p[6] > 1 {
 			return r, errors.New("invalid image depot status")

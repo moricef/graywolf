@@ -24,7 +24,7 @@ type servePort struct {
 	canRelay                       bool // firmware able to serve the target it relays to
 	finishing                      bool
 	capable, watchBridge, watching bool
-	hasDepot                       bool
+	hasDepot, depotSilent          bool
 	container                      []byte // compressed copy in the depot
 	depotSHA                       []byte
 	reportMode                     string
@@ -280,6 +280,9 @@ func (s *servePort) Write(b []byte) (int, error) {
 	case opPrepare, opStatus:
 		s.reply(op, 0, offset, nil)
 	case opDepotStatus:
+		if s.depotSilent {
+			return len(b), nil
+		}
 		if !s.hasDepot {
 			s.reply(op, 1, offset, nil)
 			return len(b), nil

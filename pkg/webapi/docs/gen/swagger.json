@@ -14039,6 +14039,10 @@
                 "depot": {
                     "$ref": "#/definitions/radioota.DepotInventory"
                 },
+                "depot_unanswered": {
+                    "description": "DepotUnanswered: the serving station did not list its depot, so the image\nwent uncompressed even if that station keeps it compressed.",
+                    "type": "boolean"
+                },
                 "engine": {
                     "type": "string"
                 },
