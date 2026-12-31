@@ -346,6 +346,18 @@ ACK advancing the durable position resumes WATCH if pages remain. Sequence
 and repair counters survive that switch. A terminal report still requires
 authenticated WINDOW_FINISH from the target before activation.
 
+**Lost exchanges** (`native.go`). A missing answer never ends a job by
+itself: Graywolf looks for the station on the other radio profile, or waits
+for its session to expire, opens a new one and restores the image in
+progress. The activation is sent again while the station still runs its old
+firmware. An interrupted serving station is stopped and started again from
+the durable position, up to three times. A controller that refuses to
+transmit is retried for five minutes. A HELLO refused with status 14 carries
+the station's highest counter, and Graywolf resumes above it.
+`exchange_faults_test.go` runs every order against a lost request, a lost,
+repeated or late answer, and a restart of the station. A new `op...`
+constant without these cases fails the test.
+
 **Operator-signed manifest** (`pkg/radioota/manifest.go`). With an OTA
 signing key in `radio-ota/ota-signing-key.json` (0600), every attempt sends a
 168-byte Ed25519 manifest (op 43) before each WINDOW_START, link recoveries

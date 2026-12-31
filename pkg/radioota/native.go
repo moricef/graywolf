@@ -24,6 +24,10 @@ import (
 
 const statusBusy = 5 // the station has an open session, or a transfer in progress
 
+// statusStaleCounter: HELLO carried a counter the station has already passed;
+// its answer gives the highest one it accepted.
+const statusStaleCounter = 14
+
 var errRadioTimeout = errors.New("radio response timeout")
 var errOperatorPause = errors.New("operator paused the update")
 
@@ -63,6 +67,10 @@ type nativeEngine struct {
 	// Depot slot (0 or 1) receiving the image without installing it, or -1.
 	depotSlot    int
 	discardDepot bool
+	// depotSelected: the station addresses that slot, until a new session.
+	depotSelected bool
+	// windowManifest is the last accepted WINDOW_START manifest.
+	windowManifest []byte
 	// Operator-signed manifest sent before each WINDOW_START, or nil.
 	signedManifest []byte
 	// allowOlder: the operator accepts a version older than the running one;
@@ -145,6 +153,8 @@ func (e *nativeEngine) request(op byte, offset uint32, payload []byte, timeout t
 	if err != nil {
 		return zero, err
 	}
+	var refusedSince time.Time
+attempts:
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err = e.maintainRendezvous(); err != nil {
 			return zero, err
@@ -169,7 +179,11 @@ func (e *nativeEngine) request(op byte, offset uint32, payload []byte, timeout t
 				ok := line == "TXDONE 0"
 				e.emit("rf_tx_done", map[string]any{"op": op, "offset": offset, "wire_bytes": len(wire), "attempt": attempt, "fast": e.fast, "ok": ok})
 				if !ok {
-					return zero, errors.New("controller radio transmission failed")
+					if err = e.transmitterRefused(&refusedSince, op, offset); err != nil {
+						return zero, err
+					}
+					attempt-- // nothing was transmitted: not an attempt
+					continue attempts
 				}
 				continue
 			}
@@ -193,7 +207,7 @@ func (e *nativeEngine) request(op byte, offset uint32, payload []byte, timeout t
 			e.emit("rf_reply", map[string]any{"target": e.target, "via": e.relay, "op": op, "offset": offset, "status": r.Status, "written": r.Written, "nonce": hex.EncodeToString(r.Nonce[:]), "bitmap": r.Bitmap, "has_bitmap": r.HasBitmap})
 			if r.Status != 0 {
 				e.emit("protocol_rejected", map[string]any{"op": op, "status": r.Status, "offset": offset, "payload_bytes": len(payload)})
-				return zero, &protocolError{Op: op, Status: r.Status, Offset: offset}
+				return zero, &protocolError{Op: op, Status: r.Status, Offset: offset, Written: r.Written}
 			}
 			if op == opHello {
 				e.nonce = r.Nonce
@@ -204,6 +218,25 @@ func (e *nativeEngine) request(op byte, offset uint32, payload []byte, timeout t
 		e.emit("retry", map[string]any{"op": op, "offset": offset, "attempt": attempt})
 	}
 	return zero, fmt.Errorf("%w: op=%d offset=%d", errRadioTimeout, op, offset)
+}
+
+// transmitterPatience is how long this engine waits for a controller that
+// refuses to transmit: a power amplifier that is too hot needs minutes to cool.
+const transmitterPatience = 5 * time.Minute
+
+// transmitterRefused waits before the same frame is given to the controller
+// again. The stations may have closed their sessions by then: the exchange that
+// follows finds out, and recovers as from any lost link.
+func (e *nativeEngine) transmitterRefused(since *time.Time, op byte, offset uint32) error {
+	now := e.clock.Now()
+	if since.IsZero() {
+		*since = now
+		e.emit("controller_tx_refused", map[string]any{"op": op, "offset": offset, "patience_seconds": transmitterPatience.Seconds()})
+	}
+	if now.Sub(*since) >= transmitterPatience {
+		return errors.New("controller radio transmission failed: the USB controller refused to transmit for five minutes")
+	}
+	return e.wait(5 * time.Second)
 }
 
 // endSession closes the station's session with ABORT. The station answers once,
@@ -315,6 +348,17 @@ func (e *nativeEngine) helloOnce(attempts int) (radioReply, error) {
 		return radioReply{}, err
 	}
 	r, err := e.request(opHello, uint32(next), nil, e.normalTimeout, attempts)
+	var refused *protocolError
+	if errors.As(err, &refused) && refused.Status == statusStaleCounter && uint64(refused.Written) >= next && refused.Written < math.MaxUint32 {
+		// The station has seen a higher counter, from another computer or an
+		// earlier clock. Its signed answer gives it: continue from there.
+		e.emit("counter_resynchronised", map[string]any{"target": e.target, "sent": next, "station": refused.Written})
+		next = uint64(refused.Written) + 1
+		if err = write(e.counterFile, []byte(strconv.FormatUint(next, 10)+"\n")); err != nil {
+			return radioReply{}, err
+		}
+		r, err = e.request(opHello, uint32(next), nil, e.normalTimeout, attempts)
+	}
 	if err == nil {
 		e.emit("hello", map[string]any{"target": e.target, "counter": next, "nonce": hex.EncodeToString(r.Nonce[:]), "reply": r.Proof, "written": r.Written})
 	}
@@ -387,7 +431,26 @@ func (e *nativeEngine) bridgeProfile(fast bool) error {
 	}
 	return nil
 }
+
+// enterFast moves the station, and the relays on the way, to the transfer
+// profile. A round that fails leaves them on either profile, for 60 s at most:
+// wait on the normal one, open a new session and ask again.
 func (e *nativeEngine) enterFast() error {
+	for round := 1; ; round++ {
+		err := e.enterFastOnce()
+		if err == nil || !errors.Is(err, errRadioTimeout) || round == linkRounds || e.rendezvousRelay != nil {
+			return err
+		}
+		if err = e.reopenSession(); err != nil {
+			return err
+		}
+	}
+}
+
+// linkRounds bounds the attempts to bring the stations to the transfer profile.
+const linkRounds = 3
+
+func (e *nativeEngine) enterFastOnce() error {
 	e.lease = 60 * time.Second
 	if 2*e.normal.airtime(255)+5*time.Second >= e.lease || e.transfer.airtime(255)+5*time.Second >= e.lease {
 		return errors.New("radio profile is too slow for its lease")
@@ -395,25 +458,71 @@ func (e *nativeEngine) enterFast() error {
 	if e.relay != "" && 32*(e.transfer.airtime(208)+20*time.Millisecond)+5*time.Second >= e.lease {
 		return errors.New("page burst exceeds radio profile lease")
 	}
+	attempts := 8
 	if _, err := e.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 1); err != nil {
-		if errors.Is(err, errRadioTimeout) {
-			e.emit("prepare_ack_missing", nil)
-			e.emit("waiting_for_profile_recovery", map[string]any{"seconds": 65})
-			if err := e.wait(65 * time.Second); err != nil {
-				return err
-			}
+		if !errors.Is(err, errRadioTimeout) {
+			return err
 		}
-		return err
+		// When only the answer was lost, the station is on the transfer
+		// profile and does not hear a repeated request: look for it there.
+		e.emit("prepare_ack_missing", nil)
+		attempts = 3
 	}
 	if err := e.bridgeProfile(true); err != nil {
 		return err
 	}
 	e.clock.Sleep(2200 * time.Millisecond)
-	if _, err := e.request(opStatus, 0, nil, 0, 8); err != nil {
+	if _, err := e.request(opStatus, 0, nil, 0, attempts); err != nil {
 		return err
 	}
 	e.emit("fast_profile_confirmed", map[string]any{"lease_seconds": 60})
 	return nil
+}
+
+// reopenSession waits on the normal profile until every station has left the
+// transfer profile and closed its session, then opens a new one.
+func (e *nativeEngine) reopenSession() error {
+	if err := e.bridgeProfile(false); err != nil {
+		return err
+	}
+	e.emit("waiting_for_profile_recovery", map[string]any{"seconds": 65})
+	if err := e.wait(65 * time.Second); err != nil {
+		return err
+	}
+	return e.openSession()
+}
+
+// openSession opens a session and selects the image depot slot of this update
+// again: a new session addresses the application slot.
+func (e *nativeEngine) openSession() error {
+	if _, err := e.hello(helloAttempts); err != nil {
+		return err
+	}
+	if !e.depotSelected {
+		return nil
+	}
+	_, err := e.request(opDepotSelect, 0, []byte{byte(e.depotSlot)}, 0, 8)
+	return err
+}
+
+// reopenImage finds the complete image again in a new session, which has
+// forgotten its manifest although every page is in flash.
+func (e *nativeEngine) reopenImage() (radioReply, error) {
+	if err := e.sendSignedManifest(); err != nil {
+		return radioReply{}, err
+	}
+	timeout := max(12*time.Second, e.responseTimeout)
+	r, err := e.request(opWindowStart, 0, e.windowManifest, timeout, 4)
+	if err != nil {
+		return radioReply{}, err
+	}
+	if r.Written != e.transferred {
+		return radioReply{}, fmt.Errorf("the station holds %d of %d bytes; resume to continue", r.Written, e.transferred)
+	}
+	if r, err = e.request(opWindowFinish, e.transferred, nil, timeout, 4); err == nil {
+		e.emit("image_reopened", map[string]any{"written": r.Written})
+	}
+	return r, err
 }
 
 // fastPayload asks for the transfer profile under a 60-second activity lease.
@@ -429,47 +538,46 @@ func (e *nativeEngine) fastPayload() []byte {
 	payload[13] = byte(int8(p.Power))
 	return payload
 }
-func (e *nativeEngine) returnNormal() error {
-	_, err := e.request(opReturn, 0, nil, 0, 3)
+
+// returnNormal brings the station back to its normal profile. It reports
+// whether a new session was needed, which has forgotten the image.
+func (e *nativeEngine) returnNormal() (reopened bool, err error) {
+	_, err = e.request(opReturn, 0, nil, 0, 3)
 	missing := errors.Is(err, errRadioTimeout)
 	if err != nil && !missing {
-		return err
+		return false, err
 	}
 	if missing {
 		e.emit("return_ack_missing", nil)
 	}
 	if err = e.bridgeProfile(false); err != nil {
-		return err
+		return false, err
 	}
+	e.clock.Sleep(800 * time.Millisecond)
+	attempts := 4
 	if missing {
-		e.emit("waiting_for_profile_recovery", map[string]any{"seconds": 65})
-		if err := e.wait(65 * time.Second); err != nil {
-			return err
-		}
-		if _, err = e.hello(helloAttempts); err != nil {
-			return err
-		}
-	} else {
-		e.clock.Sleep(800 * time.Millisecond)
+		// The station leaves the transfer profile right after its answer: when
+		// only that answer was lost, its session continues here.
+		attempts = 1
 	}
-	if _, err = e.request(opStatus, 0, nil, 0, 4); err != nil {
-		return err
+	_, err = e.request(opStatus, 0, nil, 0, attempts)
+	if errors.Is(err, errRadioTimeout) {
+		if err = e.reopenSession(); err == nil {
+			reopened = true
+			_, err = e.request(opStatus, 0, nil, 0, 4)
+		}
+	}
+	if err != nil {
+		return reopened, err
 	}
 	e.emit("normal_profile_confirmed", nil)
-	return nil
+	return reopened, nil
 }
 func (e *nativeEngine) recover() error {
 	if e.rendezvousRelay != nil {
 		return e.recoverRendezvous()
 	}
-	if err := e.bridgeProfile(false); err != nil {
-		return err
-	}
-	e.emit("waiting_for_profile_recovery", map[string]any{"seconds": 65})
-	if err := e.wait(65 * time.Second); err != nil {
-		return err
-	}
-	if _, err := e.hello(helloAttempts); err != nil {
+	if err := e.reopenSession(); err != nil {
 		return err
 	}
 	return e.enterFast()
@@ -485,8 +593,24 @@ func (e *nativeEngine) sendBlock(offset uint32, payload []byte) error {
 	return e.sendRaw(opWindowData, offset, raw)
 }
 
-// sendRaw transmits one unacknowledged frame and waits for the radio to finish.
+var errTransmitterRefused = errors.New("bridge burst transmission failed")
+
+// sendRaw transmits one unacknowledged frame, again if the controller refuses it.
 func (e *nativeEngine) sendRaw(op byte, offset uint32, raw []byte) error {
+	var refusedSince time.Time
+	for {
+		err := e.sendRawOnce(op, offset, raw)
+		if !errors.Is(err, errTransmitterRefused) {
+			return err
+		}
+		if err = e.transmitterRefused(&refusedSince, op, offset); err != nil {
+			return err
+		}
+	}
+}
+
+// sendRawOnce transmits one unacknowledged frame and waits for the radio to finish.
+func (e *nativeEngine) sendRawOnce(op byte, offset uint32, raw []byte) error {
 	err := e.checkPause()
 	if err != nil {
 		return err
@@ -511,11 +635,27 @@ func (e *nativeEngine) sendRaw(op byte, offset uint32, raw []byte) error {
 			return nil
 		}
 		if strings.HasPrefix(line, "TXDONE ") || strings.HasPrefix(line, "ERROR") {
-			return errors.New("bridge burst transmission failed")
+			return errTransmitterRefused
 		}
 	}
 	e.emit("bridge_tx_timeout", map[string]any{"op": op, "offset": offset, "seconds": allowance.Seconds(), "partial_bytes": len(e.bridge.buffer), "message": "No TXDONE confirmation received from the USB controller"})
 	return fmt.Errorf("%w: USB controller TXDONE confirmation missing for firmware block at offset %d", errRadioTimeout, offset)
+}
+
+// startUncompressed asks again without compression. The refusal of the first
+// manifest may still arrive once more, through a relay: it answers the same
+// order, so the station has refused this one only when it says so repeatedly.
+func (e *nativeEngine) startUncompressed(manifest []byte, refusal byte) (r radioReply, err error) {
+	for attempt := 1; ; attempt++ {
+		if err = e.sendSignedManifest(); err != nil {
+			return r, err
+		}
+		r, err = e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
+		var refused *protocolError
+		if attempt == 3 || !errors.As(err, &refused) || refused.Status != refusal {
+			return r, err
+		}
+	}
 }
 func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, error) {
 	manifest := make([]byte, 40)
@@ -550,9 +690,7 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 		errors.As(err, &refused)
 		image, manifest, compressed = plain, plainManifest, false
 		e.emit("compression_refused", map[string]any{"status": refused.Status})
-		if err = e.sendSignedManifest(); err == nil {
-			initial, err = e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
-		}
+		initial, err = e.startUncompressed(manifest, refused.Status)
 	}
 	if err != nil {
 		return radioReply{}, err
@@ -562,6 +700,7 @@ func (e *nativeEngine) transferImage(image []byte, sha [32]byte) (radioReply, er
 	if position > total || (position != total && position%4096 != 0) {
 		return radioReply{}, errors.New("invalid durable receiver offset")
 	}
+	e.windowManifest = manifest
 	if e.transferred = total; compressed {
 		e.emit("compressed", map[string]any{"image_bytes": len(plain), "container_bytes": total})
 	}
@@ -683,7 +822,7 @@ func (e *nativeEngine) applyPatch(imageBytes uint32) error {
 	started := e.clock.Now()
 	last := uint32(0)
 	for {
-		r, err := e.request(opDeltaApply, uint32(len(e.patch)), nil, 12*time.Second, 8)
+		r, err := e.request(opDeltaApply, uint32(len(e.patch)), nil, max(12*time.Second, e.responseTimeout), 8)
 		var refused *protocolError
 		if errors.As(err, &refused) {
 			switch refused.Status {
@@ -728,7 +867,7 @@ func (e *nativeEngine) close() error {
 	e.closing = true
 	var restoreErr error
 	if e.fast {
-		restoreErr = e.returnNormal()
+		_, restoreErr = e.returnNormal()
 		if restoreErr != nil {
 			_ = e.bridgeProfile(false)
 		}
@@ -944,6 +1083,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 			}
 			return err
 		}
+		e.depotSelected = true
 		e.emit("depot_selected", map[string]any{"slot": e.depotSlot + 1})
 	}
 	sha := sha256.Sum256(image)
@@ -982,8 +1122,9 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 			return err
 		}
 	}
+	reopened := false
 	if e.serveFrom == "" {
-		if err = e.returnNormal(); err != nil {
+		if reopened, err = e.returnNormal(); err != nil {
 			return err
 		}
 	}
@@ -994,20 +1135,44 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 	if err = e.checkPause(); err != nil {
 		return err
 	}
-	e.activationStarted = true
-	e.emit("activation_starting", nil)
-	newReply, err := e.activate(transferred)
-	if err != nil {
-		return err
+	if reopened {
+		if err = e.restoreCandidate(uint32(len(image))); err != nil {
+			return err
+		}
 	}
-	candidate, err := requireBoot(newReply, "candidate")
-	if err != nil {
-		return err
+	e.activationStarted = true
+	var candidate *BootProof
+	for attempt := 1; ; attempt++ {
+		e.emit("activation_starting", nil)
+		newReply, err := e.activate(transferred)
+		if err != nil {
+			return err
+		}
+		if candidate, err = requireBoot(newReply, "candidate"); err != nil {
+			return err
+		}
+		if *candidate.Pending || candidate.Running != before.Running || attempt == 3 {
+			break
+		}
+		// The order never reached the station, whose session ended meanwhile:
+		// it still runs its firmware, and keeps the image.
+		e.emit("activation_not_received", map[string]any{"attempt": attempt})
+		if e.depotSelected {
+			if _, err = e.request(opDepotSelect, 0, []byte{byte(e.depotSlot)}, 0, 8); err != nil {
+				return err
+			}
+		}
+		if err = e.restoreCandidate(uint32(len(image))); err != nil {
+			return err
+		}
 	}
 	validCandidate := func(p *BootProof) bool {
 		return p != nil && p.Pending != nil && *p.Pending && p.Running != before.Running && p.Running == p.Boot && p.ImageSHA == shaText && p.Version == opts.ExpectedVersion
 	}
 	if !validCandidate(candidate) {
+		if !*candidate.Pending && candidate.Running == before.Running {
+			return errors.New("the station still runs its previous firmware after three activations: the new version did not start, or the order never arrived")
+		}
 		return errors.New("candidate boot proof does not match the expected firmware")
 	}
 	e.emit("boot_pending_confirmation", map[string]any{"reply": candidate})
@@ -1039,7 +1204,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 			e.emit("reactivation_ack_missing", nil)
 		}
 		e.clock.Sleep(5 * time.Second)
-		newReply, err = e.hello(80)
+		newReply, err := e.hello(80)
 		if err != nil {
 			return err
 		}
@@ -1053,7 +1218,7 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		e.emit("boot_pending_confirmation", map[string]any{"reply": candidate})
 	}
 	for i := 0; i < 2; i++ {
-		confirmed, err := e.request(opConfirm, 0, sha[:], 0, 16)
+		confirmed, err := e.confirm(sha[:])
 		if err != nil {
 			return err
 		}
@@ -1101,6 +1266,36 @@ func (e *nativeEngine) update(image []byte, opts Options) error {
 		}
 	}
 	return e.endSession()
+}
+
+// confirm validates the running candidate. A station that restarts closes its
+// session, and one that does not answer may only have been missed: HELLO tells
+// them apart, as a station with an open session refuses another one.
+func (e *nativeEngine) confirm(sha []byte) (r radioReply, err error) {
+	for round := 1; round <= 5; round++ {
+		r, err = e.request(opConfirm, 0, sha, 0, 3)
+		if !errors.Is(err, errRadioTimeout) {
+			return r, err
+		}
+		_, herr := e.helloOnce(1)
+		var refused *protocolError
+		if herr != nil && !errors.Is(herr, errRadioTimeout) && !(errors.As(herr, &refused) && refused.Status == statusBusy) {
+			return r, herr
+		}
+	}
+	return r, err
+}
+
+// restoreCandidate prepares the image for activation in a new session. A patch
+// is applied again: the station knows the image it rebuilt until its session ends.
+func (e *nativeEngine) restoreCandidate(imageBytes uint32) error {
+	if _, err := e.reopenImage(); err != nil {
+		return err
+	}
+	if e.patch == nil {
+		return nil
+	}
+	return e.applyPatch(imageBytes)
 }
 
 // nativeRunner uses only the Go serial implementation already shipped in
@@ -1375,13 +1570,109 @@ func lastRelay(first string, chain []hop) string {
 	return first
 }
 
-// serveImage has the serving station send the image it runs. The target gets
+// serveInterrupted: the serving station could not transmit and gave up. The
+// target keeps every page it stored, so the transfer can continue.
+type serveInterrupted struct{ error }
+
+// serveStopped describes a serving station that reports a failure.
+func serveStopped(s *serveState) error {
+	err := fmt.Errorf("serving station stopped with failure %d at %d bytes", s.Failure, s.Position)
+	if s.Failure == serveSendFailed {
+		return serveInterrupted{err}
+	}
+	return err
+}
+
+const (
+	serveSendFailed = 2 // ServeEngine::SEND
+	serveResumes    = 3
+	// A power amplifier that is too hot needs minutes to cool.
+	serveResumeWait = 3 * time.Minute
+)
+
+// serveImage has the serving station send its image, and starts it again from
+// the last stored page when it had to stop because it could not transmit.
+func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error) {
+	for resume := 1; ; resume++ {
+		r, err := e.serveOnce(image, sha)
+		var interrupted serveInterrupted
+		if !errors.As(err, &interrupted) || resume > serveResumes {
+			return r, err
+		}
+		e.emit("serve_interrupted", map[string]any{"server": e.serveFrom, "error": err.Error(), "resume": resume, "wait_seconds": serveResumeWait.Seconds()})
+		if err = e.bridgeProfile(false); err == nil {
+			if err = e.wait(serveResumeWait); err == nil {
+				err = e.openSession()
+			}
+		}
+		if err != nil {
+			return radioReply{}, err
+		}
+	}
+}
+
+// prepareServing brings the serving station and the target to the transfer
+// profile. It returns the serving station's answer to the report probe. A
+// timeout means that one of them may be on either profile.
+func (e *nativeEngine) prepareServing(server *nativeEngine) (radioReply, error) {
+	relayed, chained := e.relay != "", len(e.chain) > 0
+	server.fast, server.responseTimeout = false, e.normalTimeout
+	idle := e.clock.Now()
+	if _, err := server.hello(helloAttempts); err != nil {
+		// %v: silence here is not a lost profile change, do not start again.
+		if chained && errors.Is(err, errRadioTimeout) {
+			return radioReply{}, fmt.Errorf("serving station %s does not answer through the other relays: each of them needs firmware OTA2.14 or later", e.serveFrom)
+		}
+		return radioReply{}, fmt.Errorf("serving station %s: %v", e.serveFrom, err)
+	}
+	if relayed {
+		// The serving station is also the relay: it follows the profile change
+		// it passes on to the target. Check first that its firmware can do both.
+		r, err := server.request(opStatus, serveRelayV1, nil, e.normalTimeout, 3)
+		if err != nil {
+			return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
+		}
+		if r.Written != serveRelayV1 {
+			return radioReply{}, fmt.Errorf("serving station %s cannot serve a target it relays to: update its firmware, or clear Served by", e.serveFrom)
+		}
+	} else if _, err := server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 2); err != nil {
+		return radioReply{}, fmt.Errorf("serving station transfer profile: %w", err)
+	}
+	if e.clock.Now().Sub(idle)+e.normalTimeout > 50*time.Second {
+		// The target closes its session after 60 s without an order, and the
+		// exchange with the serving station took much of that time.
+		if err := e.openSession(); err != nil {
+			return radioReply{}, err
+		}
+	}
+	if err := e.enterFastOnce(); err != nil {
+		return radioReply{}, err
+	}
+	server.fast, server.responseTimeout = true, e.responseTimeout
+	if relayed {
+		// Its session may have expired while the target changed profile.
+		_, err := server.request(opStatus, 0, nil, 0, 4)
+		if errors.Is(err, errRadioTimeout) {
+			_, err = server.hello(helloAttempts)
+		}
+		if err != nil {
+			return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
+		}
+	}
+	capability, err := server.request(opStatus, serveReportsV1, nil, 0, 8)
+	if err != nil {
+		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
+	}
+	return capability, nil
+}
+
+// serveOnce has the serving station send the image it runs. The target gets
 // the signed manifest and the serving authorisation on the normal profile;
 // both stations then use the transfer profile, the serving station runs the
 // page loop, and this engine only polls its progress. The target checks the
 // SHA-256 at WINDOW_FINISH; activation stays with this engine.
-func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error) {
-	relayed, chained := e.relay != "", len(e.chain) > 0
+func (e *nativeEngine) serveOnce(image []byte, sha [32]byte) (radioReply, error) {
+	chained := len(e.chain) > 0
 	server := &nativeEngine{bridge: e.bridge, clock: e.clock, key: e.serveKey, source: e.source, target: e.serveFrom,
 		normal: e.normal, transfer: e.transfer, normalTimeout: e.normalTimeout, responseTimeout: e.normalTimeout,
 		windowTimeout: e.windowTimeout, counterFile: filepath.Join(filepath.Dir(e.counterFile), key(e.source+"\x00"+e.serveFrom)+".counter"),
@@ -1400,50 +1691,19 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	binary.BigEndian.PutUint32(manifest[36:], e.boardID)
 	// Both stations switch before the manifest: a target with an open
 	// manifest refuses a profile change, as in the controller's own transfer.
-	idle := e.clock.Now()
-	if _, err := server.hello(helloAttempts); err != nil {
-		if chained && errors.Is(err, errRadioTimeout) {
-			return radioReply{}, fmt.Errorf("serving station %s does not answer through the other relays: each of them needs firmware OTA2.14 or later", e.serveFrom)
+	var capability radioReply
+	var err error
+	for round := 1; ; round++ {
+		if capability, err = e.prepareServing(server); err == nil {
+			break
 		}
-		return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
-	}
-	if relayed {
-		// The serving station is also the relay: it follows the profile change
-		// it passes on to the target. Check first that its firmware can do both.
-		r, err := server.request(opStatus, serveRelayV1, nil, e.normalTimeout, 3)
-		if err != nil {
-			return radioReply{}, fmt.Errorf("serving station %s: %w", e.serveFrom, err)
-		}
-		if r.Written != serveRelayV1 {
-			return radioReply{}, fmt.Errorf("serving station %s cannot serve a target it relays to: update its firmware, or clear Served by", e.serveFrom)
-		}
-	} else if _, err := server.request(opPrepare, 0, e.fastPayload(), e.normalTimeout, 3); err != nil {
-		return radioReply{}, fmt.Errorf("serving station transfer profile: %w", err)
-	}
-	if e.clock.Now().Sub(idle)+e.normalTimeout > 50*time.Second {
-		// The target closes its session after 60 s without an order, and the
-		// exchange with the serving station took much of that time.
-		if _, err := e.hello(helloAttempts); err != nil {
+		if !errors.Is(err, errRadioTimeout) || round == linkRounds {
 			return radioReply{}, err
 		}
-	}
-	if err := e.enterFast(); err != nil {
-		return radioReply{}, err
-	}
-	server.fast, server.responseTimeout = true, e.responseTimeout
-	if relayed {
-		// Its session may have expired while the target changed profile.
-		_, err := server.request(opStatus, 0, nil, 0, 4)
-		if errors.Is(err, errRadioTimeout) {
-			_, err = server.hello(helloAttempts)
+		e.emit("serve_preparation_retry", map[string]any{"server": e.serveFrom, "error": err.Error(), "round": round})
+		if err = e.reopenSession(); err != nil {
+			return radioReply{}, err
 		}
-		if err != nil {
-			return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
-		}
-	}
-	capability, err := server.request(opStatus, serveReportsV1, nil, 0, 8)
-	if err != nil {
-		return radioReply{}, fmt.Errorf("serving station not on the transfer profile: %w", err)
 	}
 	plainManifest := manifest
 	container := server.servedContainer(hex.EncodeToString(sha[:]), boardName(e.boardID))
@@ -1462,13 +1722,12 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		errors.As(err, &refused)
 		e.emit("compression_refused", map[string]any{"status": refused.Status})
 		container, total, manifest = 0, uint32(len(image)), plainManifest
-		if err = e.sendSignedManifest(); err == nil {
-			initial, err = e.request(opWindowStart, 0, manifest, 12*time.Second, 16)
-		}
+		initial, err = e.startUncompressed(manifest, refused.Status)
 	}
 	if err != nil {
 		return radioReply{}, err
 	}
+	e.windowManifest = manifest
 	if e.transferred = total; container != 0 {
 		e.emit("compressed", map[string]any{"image_bytes": len(image), "container_bytes": total})
 	}
@@ -1495,7 +1754,17 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	case watch:
 		body = append(body, 1)
 	}
+	retries := server.retries
 	if _, err = server.request(opServe, 0, body, 0, 4); err != nil {
+		var refused *protocolError
+		// A lost answer leaves the station serving. It then refuses the
+		// repeated order as busy, or does not hear it while it transmits.
+		if server.retries > retries && (errors.Is(err, errRadioTimeout) || errors.As(err, &refused) && refused.Status == statusBusy) {
+			e.emit("serve_ack_missing", map[string]any{"server": e.serveFrom})
+			err = nil
+		}
+	}
+	if err != nil {
 		var refused *protocolError
 		if errors.As(err, &refused) && refused.Status == 4 {
 			return radioReply{}, fmt.Errorf("serving station %s does not run this image", e.serveFrom)
@@ -1512,7 +1781,7 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 	if err != nil {
 		// Pause and restart use the transfer profile. A signed terminal
 		// failure on the normal profile means the server has already stopped.
-		if e.fast {
+		if e.fast && !errors.As(err, new(serveInterrupted)) {
 			e.stopServing(server)
 		}
 		return radioReply{}, err
@@ -1522,20 +1791,12 @@ func (e *nativeEngine) serveImage(image []byte, sha [32]byte) (radioReply, error
 		return radioReply{}, err
 	}
 	e.clock.Sleep(2 * time.Second)
-	attempts := 16
-	if chained {
-		attempts = 2
-	}
-	result, err := e.request(opWindowFinish, total, nil, max(12*time.Second, e.normalTimeout), attempts)
-	if chained && errors.Is(err, errRadioTimeout) {
-		// The last report took so long that the target closed its session.
+	result, err := e.request(opWindowFinish, total, nil, max(12*time.Second, e.normalTimeout), 2)
+	if errors.Is(err, errRadioTimeout) {
+		// The last reports were lost or late, and the target closed its session.
 		// It keeps the complete image: open a new session on it.
-		if _, err = e.hello(helloAttempts); err == nil {
-			if err = e.sendSignedManifest(); err == nil {
-				if _, err = e.request(opWindowStart, 0, manifest, e.normalTimeout, 4); err == nil {
-					result, err = e.request(opWindowFinish, total, nil, e.normalTimeout, 4)
-				}
-			}
+		if err = e.openSession(); err == nil {
+			result, err = e.reopenImage()
 		}
 	}
 	if err != nil {
@@ -1613,7 +1874,7 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 			e.emit("serve_progress", map[string]any{"written": written, "total": total, "repairs": repairs, "report": seq, "failure": s.Failure, "state": s.State})
 			switch s.State {
 			case serveFailed:
-				return fmt.Errorf("serving station stopped with failure %d at %d bytes", s.Failure, written)
+				return serveStopped(s)
 			case serveDone:
 				return e.waitForFinalReports()
 			}
@@ -1655,6 +1916,9 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 					// A restarted station ignores the old session: a new one
 					// proves it is up and no longer serving.
 					if _, herr := server.hello(1); herr == nil {
+						if last, serr := server.request(opServeStatus, 0, nil, 0, 2); serr == nil && last.Serve != nil && last.Serve.State == serveFailed {
+							return serveStopped(last.Serve)
+						}
 						return errors.New("serving station is no longer serving (restarted?); resume to continue")
 					}
 				}
@@ -1674,7 +1938,7 @@ func (e *nativeEngine) followServing(server *nativeEngine, written, total uint32
 			case status.Serve == nil:
 				return errors.New("serving station sent no progress")
 			case status.Serve.State == serveFailed:
-				return fmt.Errorf("serving station stopped with failure %d at %d bytes", status.Serve.Failure, status.Serve.Position)
+				return serveStopped(status.Serve)
 			case status.Serve.State == serveDone:
 				return nil
 			case status.Serve.State == 0:
@@ -1774,6 +2038,9 @@ func (e *nativeEngine) followChain(server *nativeEngine, written, total uint32) 
 			status, err := server.request(opServeStatus, 0, nil, e.normalTimeout, 1)
 			if errors.Is(err, errRadioTimeout) {
 				if _, herr := server.hello(1); herr == nil {
+					if last, serr := server.request(opServeStatus, 0, nil, 0, 2); serr == nil && last.Serve != nil && last.Serve.State == serveFailed {
+						return serveStopped(last.Serve)
+					}
 					return errors.New("serving station is no longer serving (restarted?); resume to continue")
 				}
 			} else if err != nil {
@@ -1783,7 +2050,7 @@ func (e *nativeEngine) followChain(server *nativeEngine, written, total uint32) 
 			} else {
 				switch status.Serve.State {
 				case serveFailed:
-					return fmt.Errorf("serving station stopped with failure %d at %d bytes", status.Serve.Failure, status.Serve.Position)
+					return serveStopped(status.Serve)
 				case serveDone:
 					return nil
 				case 0:
@@ -1809,7 +2076,7 @@ func (e *nativeEngine) followChain(server *nativeEngine, written, total uint32) 
 		e.emit("serve_progress", map[string]any{"written": written, "total": total, "repairs": repairs, "report": seq, "failure": s.Failure, "state": s.State})
 		switch s.State {
 		case serveFailed:
-			return fmt.Errorf("serving station stopped with failure %d at %d bytes", s.Failure, written)
+			return serveStopped(s)
 		case serveDone:
 			return e.waitForFinalReports()
 		}

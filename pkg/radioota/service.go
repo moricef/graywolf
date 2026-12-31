@@ -963,7 +963,7 @@ func (s *Service) run(j *Job, runner Runner, args []string) {
 			}
 		case "operator_paused":
 			j.Phase = "paused"
-		case "link_lost", "waiting_for_profile_recovery":
+		case "link_lost", "waiting_for_profile_recovery", "controller_tx_refused", "serve_interrupted":
 			j.Phase = "recovering"
 		case "repair_page":
 			j.Phase = "repairing"

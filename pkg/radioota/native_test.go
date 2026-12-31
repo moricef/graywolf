@@ -342,7 +342,7 @@ func (p *fakeOTA) Write(b []byte) (int, error) {
 				return len(b), nil
 			}
 			state := binary.BigEndian.AppendUint32([]byte{1}, uint32(p.applyPolls)*4096)
-			if p.applyPolls == 4 {
+			if p.applyPolls >= 4 {
 				state = binary.BigEndian.AppendUint32([]byte{2}, p.patchImage)
 				p.depot = 0
 			}

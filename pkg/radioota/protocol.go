@@ -266,6 +266,7 @@ func unwrapRoute(key []byte, relay string, b []byte) ([]byte, error) {
 
 type protocolError struct {
 	Op, Status byte
+	Written    uint32
 	Offset     uint32
 }
 
