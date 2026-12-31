@@ -96,7 +96,13 @@ type Position struct {
 
 const MaxTrailLen = 200
 
+// WeatherMaxAge is how long a weather report stands for the current weather of
+// a station. A station that no longer sends any may still beacon its position,
+// so its own age says nothing about its last report.
+const WeatherMaxAge = 2 * time.Hour
+
 type Weather struct {
+	ReceivedAt    time.Time
 	Temp          float64
 	HasTemp       bool
 	WindSpeed     float64
@@ -119,4 +125,9 @@ type Weather struct {
 	HasSnow24h    bool
 	Luminosity    int
 	HasLuminosity bool
+}
+
+// Current reports whether the report is recent enough to be shown.
+func (w *Weather) Current(now time.Time) bool {
+	return w != nil && now.Sub(w.ReceivedAt) < WeatherMaxAge
 }

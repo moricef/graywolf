@@ -409,7 +409,8 @@ func TestStations_WeatherIncluded(t *testing.T) {
 				},
 				LastHeard: now,
 				Weather: &stationcache.Weather{
-					Temp: 72.0, HasTemp: true,
+					ReceivedAt: now,
+					Temp:       72.0, HasTemp: true,
 					WindSpeed: 10.5, HasWindSpeed: true,
 					WindDir: 180, HasWindDir: true,
 					Humidity: 65, HasHumidity: true,
@@ -645,5 +646,20 @@ func TestStationsReceiverDXRefreshesIdleReceiverAndClearsExpired(t *testing.T) {
 	}
 	if string(raw[0]["receiver_dx"]) != "null" {
 		t.Fatal("delta must explicitly clear expired receiver data")
+	}
+}
+
+// A station that stopped sending weather keeps beaconing: its last report must
+// not be shown as the current weather.
+func TestStations_OldWeatherLeftOut(t *testing.T) {
+	now := time.Now()
+	cache := &mockStationCache{stations: []stationcache.Station{{
+		Key: "stn:WX", Callsign: "WX", Symbol: [2]byte{'/', '_'}, LastHeard: now,
+		Positions: []stationcache.Position{{Lat: 35.0, Lon: -95.0, Timestamp: now}},
+		Weather:   &stationcache.Weather{Temp: 72, HasTemp: true, ReceivedAt: now.Add(-stationcache.WeatherMaxAge)},
+	}}}
+	got := decodeStations(t, getStations(t, stationsHandler(cache), "bbox="+defaultBBox+"&include=weather", nil))
+	if len(got) != 1 || got[0].Weather != nil {
+		t.Fatalf("%+v", got)
 	}
 }

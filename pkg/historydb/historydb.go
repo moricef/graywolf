@@ -151,7 +151,7 @@ func (d *DB) WriteEntries(entries []stationcache.CacheEntry) error {
 			}
 
 			if e.Weather != nil {
-				if err := upsertWeather(tx, e.Key, e.Weather); err != nil {
+				if err := upsertWeather(tx, e.Key, e.Weather, e.Timestamp); err != nil {
 					return err
 				}
 			}
@@ -240,13 +240,14 @@ func insertPositionIfMoved(tx *gorm.DB, e *stationcache.CacheEntry) error {
 	).Error
 }
 
-func upsertWeather(tx *gorm.DB, key string, w *stationcache.Weather) error {
+// upsertWeather stores the reception time in UTC: SQLite compares it as text.
+func upsertWeather(tx *gorm.DB, key string, w *stationcache.Weather, received time.Time) error {
 	return tx.Exec(`
 		INSERT INTO weather (station_key, temp, has_temp, wind_speed, has_wind_speed,
 			wind_dir, has_wind_dir, wind_gust, has_wind_gust, humidity, has_humidity,
 			pressure, has_pressure, rain_1h, has_rain_1h, rain_24h, has_rain_24h,
-			rain_today, has_rain_today, snow_24h, has_snow_24h, luminosity, has_luminosity)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			rain_today, has_rain_today, snow_24h, has_snow_24h, luminosity, has_luminosity, received_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(station_key) DO UPDATE SET
 			temp=excluded.temp, has_temp=excluded.has_temp,
 			wind_speed=excluded.wind_speed, has_wind_speed=excluded.has_wind_speed,
@@ -258,7 +259,8 @@ func upsertWeather(tx *gorm.DB, key string, w *stationcache.Weather) error {
 			rain_24h=excluded.rain_24h, has_rain_24h=excluded.has_rain_24h,
 			rain_today=excluded.rain_today, has_rain_today=excluded.has_rain_today,
 			snow_24h=excluded.snow_24h, has_snow_24h=excluded.has_snow_24h,
-			luminosity=excluded.luminosity, has_luminosity=excluded.has_luminosity`,
+			luminosity=excluded.luminosity, has_luminosity=excluded.has_luminosity,
+			received_at=excluded.received_at`,
 		key,
 		w.Temp, w.HasTemp, w.WindSpeed, w.HasWindSpeed,
 		w.WindDir, w.HasWindDir, w.WindGust, w.HasWindGust,
@@ -266,6 +268,7 @@ func upsertWeather(tx *gorm.DB, key string, w *stationcache.Weather) error {
 		w.Rain1h, w.HasRain1h, w.Rain24h, w.HasRain24h,
 		w.RainToday, w.HasRainToday,
 		w.Snow24h, w.HasSnow24h, w.Luminosity, w.HasLuminosity,
+		received.UTC(),
 	).Error
 }
 
@@ -357,8 +360,10 @@ func (d *DB) LoadRecent(maxAge time.Duration, trailLimit int) (map[string]*stati
 			_ = json.Unmarshal([]byte(p.Path), &s.Positions[i].Path)
 		}
 
-		// Load weather
+		// Load weather, unless it is too old to stand for the current one. Rows
+		// written before received_at existed have no date and are left out.
 		type wxRow struct {
+			ReceivedAt    time.Time
 			Temp          float64
 			HasTemp       bool
 			WindSpeed     float64
@@ -386,10 +391,12 @@ func (d *DB) LoadRecent(maxAge time.Duration, trailLimit int) (map[string]*stati
 		res := d.db.Raw(`SELECT temp, has_temp, wind_speed, has_wind_speed, wind_dir, has_wind_dir,
 			wind_gust, has_wind_gust, humidity, has_humidity, pressure, has_pressure,
 			rain_1h, has_rain_1h, rain_24h, has_rain_24h, rain_today, has_rain_today, snow_24h, has_snow_24h,
-			luminosity, has_luminosity FROM weather WHERE station_key = ?`, r.Key).Scan(&wx)
+			luminosity, has_luminosity, received_at FROM weather WHERE station_key = ? AND received_at >= ?`,
+			r.Key, time.Now().Add(-stationcache.WeatherMaxAge).UTC()).Scan(&wx)
 		if res.Error == nil && res.RowsAffected > 0 {
 			s.Weather = &stationcache.Weather{
-				Temp: wx.Temp, HasTemp: wx.HasTemp,
+				ReceivedAt: wx.ReceivedAt,
+				Temp:       wx.Temp, HasTemp: wx.HasTemp,
 				WindSpeed: wx.WindSpeed, HasWindSpeed: wx.HasWindSpeed,
 				WindDir: wx.WindDir, HasWindDir: wx.HasWindDir,
 				WindGust: wx.WindGust, HasWindGust: wx.HasWindGust,
@@ -410,7 +417,7 @@ func (d *DB) LoadRecent(maxAge time.Duration, trailLimit int) (map[string]*stati
 }
 
 // Prune deletes positions older than maxAge and removes any stations
-// that no longer have any positions.
+// that no longer have any positions. Weather goes once it is no longer shown.
 func (d *DB) Prune(maxAge time.Duration) error {
 	cutoff := time.Now().Add(-maxAge)
 	return d.db.Transaction(func(tx *gorm.DB) error {
@@ -418,6 +425,10 @@ func (d *DB) Prune(maxAge time.Duration) error {
 			return err
 		}
 		if err := tx.Exec("DELETE FROM stations WHERE key NOT IN (SELECT DISTINCT station_key FROM positions)").Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM weather WHERE received_at IS NULL OR received_at < ?",
+			time.Now().Add(-stationcache.WeatherMaxAge).UTC()).Error; err != nil {
 			return err
 		}
 		return tx.Exec(
@@ -557,7 +568,8 @@ func bootstrap(db *gorm.DB) error {
 			rain_24h      REAL, has_rain_24h INTEGER NOT NULL DEFAULT 0,
 			rain_today    REAL, has_rain_today INTEGER NOT NULL DEFAULT 0,
 			snow_24h      REAL, has_snow_24h INTEGER NOT NULL DEFAULT 0,
-			luminosity    INTEGER, has_luminosity INTEGER NOT NULL DEFAULT 0
+			luminosity    INTEGER, has_luminosity INTEGER NOT NULL DEFAULT 0,
+			received_at   DATETIME
 		)`,
 		`CREATE TABLE IF NOT EXISTS rx_events (
 			id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -589,6 +601,7 @@ func bootstrap(db *gorm.DB) error {
 		`ALTER TABLE positions ADD COLUMN comment TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE weather ADD COLUMN rain_today REAL`,
 		`ALTER TABLE weather ADD COLUMN has_rain_today INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE weather ADD COLUMN received_at DATETIME`,
 	} {
 		_ = db.Exec(m).Error
 	}

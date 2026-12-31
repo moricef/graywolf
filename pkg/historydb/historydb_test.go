@@ -214,3 +214,48 @@ func TestStaticRebeaconUpgradeAndLatestWins(t *testing.T) {
 		t.Fatalf("latest non-direct copy did not win: Direction=%q Hops=%d", p.Direction, p.Hops)
 	}
 }
+
+// A station still heard, whose last weather report is old or was stored before
+// reports were dated, comes back after a restart without that weather.
+func TestOldWeatherNotLoaded(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Timestamps in different zones, as on hosts that change to summer time.
+	now := time.Now().In(time.FixedZone("", 5*3600))
+	for call, age := range map[string]time.Duration{"FRESH": stationcache.WeatherMaxAge - time.Minute, "OLD": stationcache.WeatherMaxAge + time.Minute, "UNDATED": 0} {
+		e := stationcache.CacheEntry{Key: "stn:" + call, Callsign: call, HasPos: true, Lat: 40, Lon: -105, Symbol: [2]byte{'/', '_'},
+			Timestamp: now.Add(-age), Weather: &stationcache.Weather{Temp: 51, HasTemp: true}}
+		beacon := e
+		beacon.Timestamp, beacon.Weather = now, nil
+		if err := db.WriteEntries([]stationcache.CacheEntry{e, beacon}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.db.Exec("UPDATE weather SET received_at = NULL WHERE station_key = 'stn:UNDATED'").Error; err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		stations, err := db.LoadRecent(24*time.Hour, 10)
+		if err != nil || len(stations) != 3 {
+			t.Fatal(len(stations), err)
+		}
+		for key, s := range stations {
+			if (s.Weather != nil) != (key == "stn:FRESH") {
+				t.Fatalf("%s: %+v", key, s.Weather)
+			}
+		}
+	}
+	check()
+	if err := db.Prune(30 * 24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	var left int
+	if err := db.db.Raw("SELECT count(*) FROM weather").Row().Scan(&left); err != nil || left != 1 {
+		t.Fatal(left, err)
+	}
+}

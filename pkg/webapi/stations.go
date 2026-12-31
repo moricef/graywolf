@@ -105,6 +105,8 @@ type StationPosDTO struct {
 
 // WeatherDTO carries optional weather fields as pointers (nil = not reported).
 type WeatherDTO struct {
+	// ExpiresAt is when this report becomes too old to stand for the current weather.
+	ExpiresAt time.Time `json:"expires_at"`
 	// Temperature is the ambient temperature in degrees Fahrenheit; nil when not reported.
 	Temperature *float64 `json:"temp_f,omitempty"`
 	// WindSpeed is the sustained wind speed in miles per hour; nil when not reported.
@@ -366,7 +368,7 @@ func stationToDTO(s stationcache.Station, isDelta, includeWeather bool, digiPos 
 		}
 	}
 
-	if includeWeather && s.Weather != nil {
+	if includeWeather && s.Weather.Current(time.Now()) {
 		dto.Weather = weatherToDTO(s.Weather)
 	}
 
@@ -418,7 +420,7 @@ func resolvePathPositions(path []string, digiPos map[string]stationcache.LatLon)
 }
 
 func weatherToDTO(w *stationcache.Weather) *WeatherDTO {
-	dto := &WeatherDTO{}
+	dto := &WeatherDTO{ExpiresAt: w.ReceivedAt.Add(stationcache.WeatherMaxAge)}
 	if w.HasTemp {
 		v := w.Temp
 		dto.Temperature = &v

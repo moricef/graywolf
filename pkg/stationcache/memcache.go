@@ -312,7 +312,9 @@ func updateMetadata(s *Station, e *CacheEntry, now time.Time) {
 		s.LastDirectHeard = e.Timestamp
 	}
 	if e.Weather != nil {
-		s.Weather = e.Weather
+		wx := *e.Weather
+		wx.ReceivedAt = now
+		s.Weather = &wx
 	}
 }
 

@@ -3945,6 +3945,9 @@ definitions:
     type: object
   webapi.WeatherDTO:
     properties:
+      expires_at:
+        description: ExpiresAt is when this report becomes too old to stand for the current weather.
+        type: string
       gust_mph:
         description: WindGust is the peak wind gust in miles per hour; nil when not reported.
         type: number

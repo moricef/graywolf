@@ -25,6 +25,7 @@ import { clockOffset } from './clock-offset.svelte.js';
 import { get } from 'svelte/store';
 import { online, markConnected, markDisconnected } from '../stores/connection.js';
 import { trailIntersectsBBox } from './viewport-membership-core.js';
+import { weatherExpired } from './weather-expiry-core.js';
 
 const POLL_BASE_MS = 5_000;
 const POLL_MAX_MS = 60_000;
@@ -87,6 +88,10 @@ export function createDataStore() {
         stations.delete(callsign);
         trails.delete(callsign);
         weather.delete(callsign);
+      } else if (weatherExpired(s.weather, clockOffset.serverNow())) {
+        // The station still beacons, but no longer sends weather.
+        stations.set(callsign, { ...s, weather: undefined });
+        weather.delete(callsign);
       }
     }
   }
@@ -103,8 +108,8 @@ export function createDataStore() {
       );
       if (incoming.weather) {
         weather.set(incoming.callsign, incoming.weather);
-      } else if (!existing) {
-        // new station with no weather — nothing to do
+      } else {
+        weather.delete(incoming.callsign);
       }
       return;
     }
@@ -130,6 +135,7 @@ export function createDataStore() {
       const merged_station = {
         ...existing,
         ...incoming,
+        weather: incoming.weather,
         positions: merged,
       };
       stations.set(incoming.callsign, merged_station);
@@ -137,6 +143,8 @@ export function createDataStore() {
 
     if (incoming.weather) {
       weather.set(incoming.callsign, incoming.weather);
+    } else {
+      weather.delete(incoming.callsign);
     }
   }
 

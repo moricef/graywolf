@@ -772,3 +772,22 @@ func TestMemCache_NonTimestampedDuplicateDedups(t *testing.T) {
 		}
 	}
 }
+
+// A later beacon without weather keeps the report, with its own date.
+func TestMemCache_WeatherKeepsItsDate(t *testing.T) {
+	c := newTestCache(t)
+	e := stationEntry("stn:WX1", "WX1", 40.0, -105.0)
+	e.Weather = &Weather{Temp: 51, HasTemp: true}
+	c.Update([]CacheEntry{e})
+	box := BBox{SwLat: 39, SwLon: -106, NeLat: 41, NeLon: -104}
+	received := c.QueryBBox(box, time.Hour)[0].Weather.ReceivedAt
+	time.Sleep(2 * time.Millisecond)
+	c.Update([]CacheEntry{stationEntry("stn:WX1", "WX1", 40.0, -105.0)})
+	s := c.QueryBBox(box, time.Hour)[0]
+	if received.IsZero() || !s.Weather.ReceivedAt.Equal(received) || !s.LastHeard.After(received) {
+		t.Fatalf("received %v, now %v, heard %v", received, s.Weather.ReceivedAt, s.LastHeard)
+	}
+	if !s.Weather.Current(received.Add(WeatherMaxAge-time.Second)) || s.Weather.Current(received.Add(WeatherMaxAge)) || (*Weather)(nil).Current(received) {
+		t.Fatal("weather age limit")
+	}
+}

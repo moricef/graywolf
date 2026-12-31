@@ -4888,6 +4888,8 @@ export interface components {
             version?: string;
         };
         "webapi.WeatherDTO": {
+            /** @description ExpiresAt is when this report becomes too old to stand for the current weather. */
+            expires_at?: string;
             /** @description WindGust is the peak wind gust in miles per hour; nil when not reported. */
             gust_mph?: number;
             /** @description Humidity is the relative humidity in percent (0-100); nil when not reported. */
