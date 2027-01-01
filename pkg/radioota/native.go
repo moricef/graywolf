@@ -1735,6 +1735,9 @@ func (e *nativeEngine) serveOnce(image []byte, sha [32]byte) (radioReply, error)
 	if start > total || (start != total && start%4096 != 0) {
 		return radioReply{}, errors.New("invalid durable receiver offset")
 	}
+	if start == total {
+		return e.finishStored(total)
+	}
 	if _, err = e.request(opServeSource, 0, identity(e.serveAddress), 0, 8); err != nil {
 		return radioReply{}, fmt.Errorf("target refused the serving station: %w", err)
 	}
@@ -1806,6 +1809,30 @@ func (e *nativeEngine) serveOnce(image []byte, sha [32]byte) (radioReply, error)
 		return radioReply{}, errors.New("incomplete finished image")
 	}
 	e.emit("verified", map[string]any{"elapsed_s": e.clock.Now().Sub(started).Seconds(), "start_offset": start, "served_by": e.serveFrom, "reply": result.Proof})
+	return result, nil
+}
+
+// finishStored ends a transfer whose image the target already holds complete,
+// after an activation that was not confirmed: the serving station has nothing
+// to send. Both stations are still on the transfer profile.
+func (e *nativeEngine) finishStored(total uint32) (radioReply, error) {
+	e.emit("image_already_stored", map[string]any{"bytes": total})
+	started := e.clock.Now()
+	result, err := e.request(opWindowFinish, total, nil, 12*time.Second, 16)
+	if err != nil {
+		return radioReply{}, err
+	}
+	reopened, err := e.returnNormal()
+	if err == nil && reopened {
+		result, err = e.reopenImage()
+	}
+	if err != nil {
+		return radioReply{}, err
+	}
+	if result.Written != total {
+		return radioReply{}, errors.New("incomplete finished image")
+	}
+	e.emit("verified", map[string]any{"elapsed_s": e.clock.Now().Sub(started).Seconds(), "start_offset": total, "reply": result.Proof})
 	return result, nil
 }
 
