@@ -1,7 +1,7 @@
 <script>
   import { keyLengthText, keyLengthWrong, fingerprintText } from '../../../lib/remote_actions/keyText.js';
   import { untrack, tick } from 'svelte';
-  import { rememberOtaDraft, otaDraft, discardOtaDraft, frequencyHz } from '../../../lib/remote_actions/radioOtaDrafts.js';
+  import { rememberOtaDraft, otaDraft, discardOtaDraft, rememberOtaForm, otaForm, frequencyHz } from '../../../lib/remote_actions/radioOtaDrafts.js';
   import { Button, Input, Modal, Icon } from '@chrissnell/chonky-ui';
   import RadioOtaCampaign from './RadioOtaCampaign.svelte';
   import { otaRequest, otaProgress, otaPhase, otaStartPath, otaPreflightPath, otaCampaignPath, createOtaDelta, deltaManifestBytes, deltaText, deltaBlocker, deltaSendBlocker, otaImageDetails, generateRouteSecret, otaBoards, otaBoard, otaSpreadingFactors, formatRelayNames, relayName, parseRelayChain, otaSigningKeyExport, manifestVersionMax, manifestText } from '../../../lib/remote_actions/radioOta.js';
@@ -82,6 +82,11 @@
       busy = false; pendingAction = ''; ready = false; engineError = '';
       options = {expected_version:'', serve_from:'', depot_slot:0, delta_slot:1, image_board:'', replace_existing:false, require_offline:false, exercise_confirm_timeout:false, unsigned:false, allow_older:false};
       signingNotice = '';
+      const form = otaForm(destination);
+      if (form) {
+        ({ firmware, imageDetails, delta, options } = form);
+        if (firmware && !imageDetails) readImageDetails(firmware);
+      }
       const draft = otaDraft(destination);
       if (draft) { cfg = { ...draft.settings, relay_recipient: draft.settings.relay_recipient || '', relay_name: draft.settings.relay_name ?? relayName(draft.settings) }; frequencies = draft.frequencies; editing = true; loaded = true; }
       refresh(destination, !draft, requestGeneration);
@@ -92,11 +97,14 @@
       clearInterval(timer);
       requests.abort();
       untrack(() => {
+        rememberOtaForm(destination, { firmware, imageDetails: $state.snapshot(imageDetails), delta: $state.snapshot(delta), options: $state.snapshot(options) });
         if (cfg && editing) rememberOtaDraft(destination, $state.snapshot(cfg), $state.snapshot(frequencies));
       });
       ++generation;
     };
   });
+  // The file field is rebuilt with the window: show the kept selection in it.
+  $effect(() => { if (firmware) restoreFirmwareInput(imageInput); });
   function generateRouteKey() {
     if (busy || running || !cfg?.relay_name) return;
     if ((cfg.has_route_secret || cfg.route_secret) && !window.confirm('Generate a different route key for initial provisioning? For a firmware update of an existing route, keep its existing key. Saving a new key here does not send it to any device. The relay and target must be provisioned with that same key before this route can be used.')) return;
@@ -169,6 +177,9 @@
     const file = event.currentTarget.files?.[0] || null;
     if (!file) { restoreFirmwareInput(event.currentTarget); return; }
     firmware = file; imageDetails = null; delta = null; err = '';
+    await readImageDetails(file);
+  }
+  async function readImageDetails(file) {
     try {
       const details = await otaImageDetails(file);
       if (firmware === file) imageDetails = details;
@@ -498,7 +509,7 @@
             <p>Target board: {otaBoard(job.target_board)?.label || 'not recorded'}</p>
             <p>{manifestText(job)}</p>
             {#if job.compressed_size}<p>Sent as compressed pages: {job.compressed_size} bytes</p>{/if}
-            {#if job.depot_unanswered}<p>Sent uncompressed: {job.serve_from} did not answer the request for its image depot. Every relay before it needs firmware OTA2.16 or later to pass this request on.</p>{/if}
+            {#if job.depot_unanswered}<p>Sent uncompressed: {job.serve_from} did not answer the request for its image depot. Every relay before it needs firmware OTA2.14 or later to pass this request on.</p>{/if}
             <p>Attempt: {job.options?.preflight_only ? 'route check only' : job.options?.exercise_confirm_timeout ? 'rollback validation' : 'normal'} · {job.block_size || 128}-byte blocks · expected {job.expected_version || 'not recorded'}</p>
             {#if job.roles_changed?.length}<p>Route roles saved on: {job.roles_changed.join(', ')}. These changes remain in the devices.</p>{/if}
             {#if job.relays_cleared?.length}<p>Relays of the previous route switched off: {job.relays_cleared.join(', ')}.</p>{/if}
