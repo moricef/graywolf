@@ -550,7 +550,7 @@ func TestRouterUnnumberedTacticalDedup(t *testing.T) {
 	receive("W1ABC", "OTHER", "hello", aprs.DirectionRF)
 	receive("W1ABC", "NET", "different", aprs.DirectionRF)
 	count(4)
-	clock.Advance(tacticalDedupWindow - time.Second)
+	clock.Advance(unnumberedDedupWindow - time.Second)
 	receive("W1ABC", "NET", "hello", aprs.DirectionRF)
 	count(4)
 	clock.Advance(time.Second)
@@ -561,15 +561,39 @@ func TestRouterUnnumberedTacticalDedup(t *testing.T) {
 	}
 }
 
-func TestRouterUnnumberedDMNotSuppressed(t *testing.T) {
-	r, store, _, _, _, _, cleanup := buildRouter(t, "N0CALL", nil)
+func TestRouterUnnumberedDMCopies(t *testing.T) {
+	r, store, sink, _, clock, _, cleanup := buildRouter(t, "N0CALL", nil)
 	defer cleanup()
-	for i := 0; i < 2; i++ {
-		r.classify(context.Background(), makeMessagePacket(t, "W1ABC", "N0CALL", "hello", "", aprs.DirectionRF))
+	ctx := context.Background()
+	receive := func(text string, path ...string) {
+		pkt := makeMessagePacket(t, "W1ABC", "N0CALL", text, "", aprs.DirectionRF)
+		pkt.Path = path
+		r.classify(ctx, pkt)
 	}
-	rows, _, err := store.List(context.Background(), Filter{})
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("unnumbered DM behavior changed: rows=%d, error=%v", len(rows), err)
+	count := func(want int) {
+		t.Helper()
+		rows, _, err := store.List(ctx, Filter{})
+		if err != nil || len(rows) != want {
+			t.Fatalf("rows = %d, want %d; error = %v", len(rows), want, err)
+		}
+	}
+	// Two answers, each repeated by several relays, as seen on the air.
+	for _, tag := range []string{"*wt*", "*wt*", "*rl*", "*rl*", "*wt*"} {
+		receive("?APRSV ?APRSP  "+tag, "W2DIGI*")
+	}
+	count(2)
+	clock.Advance(unnumberedDedupWindow + 30*time.Second)
+	receive("?APRSV ?APRSP  *rl*", "W3DIGI*")
+	count(2) // the random tag identifies a late copy
+	// Without a tag, the same words later are a new message.
+	receive("hello")
+	receive("hello", "W2DIGI*")
+	count(3)
+	clock.Advance(unnumberedDedupWindow)
+	receive("hello")
+	count(4)
+	if len(sink.list()) != 0 {
+		t.Fatal("unnumbered messages must not generate ACKs")
 	}
 }
 

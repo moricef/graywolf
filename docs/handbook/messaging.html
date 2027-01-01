@@ -428,7 +428,10 @@
       <li>
         <strong>Duplicate inbound.</strong> Packets arriving twice within
         the dedup window (same sender, same msgid, same text hash) persist
-        once. This applies to invites too.
+        once. This applies to invites too. Copies of a message without a
+        msgid are dropped for 30 seconds, and for five minutes when the
+        text ends with the random tag of a CA2RXU station
+        (<code>*wt*</code>).
       </li>
       <li>
         <strong>Self-addressed DM.</strong> Graywolf refuses to send a

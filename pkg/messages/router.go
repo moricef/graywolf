@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -106,7 +107,11 @@ const (
 
 	// Unnumbered group messages cannot distinguish a retry from an
 	// intentional repeat. Keep their suppression window short and fixed.
-	tacticalDedupWindow = 30 * time.Second
+	unnumberedDedupWindow = 30 * time.Second
+
+	// CA2RXU stations end each answer with a random tag such as " *wt*":
+	// the same text with the same tag is a relay's copy, even a late one.
+	taggedDedupWindow = 5 * time.Minute
 
 	// defaultRouterLogThrottle caps the drop-log rate.
 	defaultRouterLogThrottle = 10 * time.Second
@@ -124,7 +129,7 @@ type Router struct {
 	preflight *Preflight
 
 	// Accessed only by the packet consumer; paths and ingress are not keys.
-	tacticalDedup map[[3]string]time.Time
+	unnumberedDedup map[[3]string]time.Time
 
 	queue chan *aprs.DecodedAPRSPacket
 
@@ -423,12 +428,12 @@ func (r *Router) classify(ctx context.Context, pkt *aprs.DecodedAPRSPacket) {
 
 	// Step 3 — Dedup window on (from, msgid, text_hash). A hit skips
 	// Insert but still emits auto-ACK (APRS101 §14.2: ack every copy).
-	// Unnumbered tactical traffic uses a shorter, group-scoped window.
+	// Unnumbered traffic uses a shorter window, scoped to its addressee.
 	dedupHit := false
 	if effMsg.MessageID != "" {
 		dedupHit = r.preflight.CheckDedup(source, effMsg.MessageID, effMsg.Text)
-	} else if threadKind == ThreadKindTactical {
-		dedupHit = r.checkTacticalDedup(source, addressee, effMsg.Text)
+	} else if threadKind == ThreadKindTactical || !effMsg.IsBulletin && !effMsg.IsNWS {
+		dedupHit = r.checkUnnumberedDedup(source, addressee, effMsg.Text)
 	}
 
 	if !dedupHit {
@@ -472,21 +477,28 @@ func (r *Router) classify(ctx context.Context, pkt *aprs.DecodedAPRSPacket) {
 	}
 }
 
-func (r *Router) checkTacticalDedup(source, group, text string) bool {
+// answerTag is the random tag at the end of a CA2RXU station's answer.
+var answerTag = regexp.MustCompile(` \*[a-z]{2}\*$`)
+
+func (r *Router) checkUnnumberedDedup(source, addressee, text string) bool {
 	now := r.clock.Now()
-	if r.tacticalDedup == nil {
-		r.tacticalDedup = make(map[[3]string]time.Time)
+	if r.unnumberedDedup == nil {
+		r.unnumberedDedup = make(map[[3]string]time.Time)
 	}
-	for key, expiry := range r.tacticalDedup {
+	for key, expiry := range r.unnumberedDedup {
 		if !now.Before(expiry) {
-			delete(r.tacticalDedup, key)
+			delete(r.unnumberedDedup, key)
 		}
 	}
-	key := [3]string{source, group, text}
-	if _, hit := r.tacticalDedup[key]; hit {
+	key := [3]string{source, addressee, text}
+	if _, hit := r.unnumberedDedup[key]; hit {
 		return true
 	}
-	r.tacticalDedup[key] = now.Add(tacticalDedupWindow)
+	window := unnumberedDedupWindow
+	if answerTag.MatchString(strings.TrimRight(text, " ")) {
+		window = taggedDedupWindow
+	}
+	r.unnumberedDedup[key] = now.Add(window)
 	return false
 }
 

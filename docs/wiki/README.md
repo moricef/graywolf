@@ -30,11 +30,12 @@ roles.
 
 ## Maintenance
 
-Unnumbered tactical/group messages use a fixed 30-second receive deduplication
-window keyed by sender, group and text, independent of path and RF/APRS-IS
+Unnumbered messages, direct or tactical/group, use a fixed 30-second receive
+deduplication window keyed by sender, addressee and text, independent of path and RF/APRS-IS
 ingress (`pkg/messages/router.go`). Duplicate copies do not extend it. No
 individual ACK is sent; intentional identical repeats inside the window are
-also suppressed. Numbered messages retain the existing preflight deduplication.
+also suppressed. Answers of CA2RXU stations end with a random tag such as
+` *wt*`; their copies are suppressed for five minutes. Numbered messages retain the existing preflight deduplication.
 In Messages, **Mark read** clears unread messages for the open or selected
 conversations, including messages outside the displayed history. The
 thread-specific read endpoint updates unread inbound rows and preserves
